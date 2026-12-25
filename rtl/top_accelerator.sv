@@ -109,6 +109,85 @@ module top_accelerator #(
         end
     end
 
+    // ---------------- DMA fetch engine ----------------
+    // Word-aligned, one outstanding request, handles mem_req_ready backpressure
+    // and arbitrary mem_resp_valid latency. Writes fetched words into scratchpad.
+    typedef enum logic [2:0] { DMA_IDLE, DMA_REQ, DMA_WAIT, DMA_DONE } dma_state_t;
+    dma_state_t dma_state, dma_state_n;
+
+    logic [15:0]                 dma_words_remaining;
+    logic [15:0]                 dma_spad_addr;
+    logic [31:0]                 dma_mem_addr;
+
+    always_comb begin
+        // defaults
+        dma_state_n     = dma_state;
+        mem_req_valid   = 1'b0;
+        mem_req_addr    = 32'd0;
+        mem_req_wen     = 1'b0;
+        mem_req_wdata   = 32'd0;
+        spad_we         = 1'b0;
+        spad_addr       = '0;
+        spad_wdata      = '0;
+
+        unique case (dma_state)
+            DMA_IDLE: ;
+            DMA_REQ: begin
+                mem_req_valid = 1'b1;
+                mem_req_addr  = dma_mem_addr;
+                mem_req_wen   = 1'b0;   // read
+                if (mem_req_ready)
+                    dma_state_n = DMA_WAIT;
+            end
+            DMA_WAIT: begin
+                if (mem_resp_valid) begin
+                    spad_we     = 1'b1;
+                    spad_addr   = dma_spad_addr[SPAD_ADDR_W-1:0];
+                    spad_wdata  = mem_resp_rdata;
+                    if (dma_words_remaining == 16'd1)
+                        dma_state_n = DMA_DONE;
+                    else
+                        dma_state_n = DMA_REQ;
+                end
+            end
+            DMA_DONE: dma_state_n = DMA_IDLE;
+            default: dma_state_n = DMA_IDLE;
+        endcase
+
+        // ST_READ scratchpad read: drive spad_addr only (read port, no write).
+        // DMA is idle during ST_READ so no conflict with DMA write path.
+        if (state == ST_READ) begin
+            spad_we   = 1'b0;
+            spad_addr = cmd_rs1[SPAD_ADDR_W-1:0];
+        end
+    end
+
+    always_ff @(posedge clk) begin
+        if (reset) begin
+            dma_state        <= DMA_IDLE;
+            dma_words_remaining <= 16'd0;
+            dma_spad_addr    <= 16'd0;
+            dma_mem_addr     <= 32'd0;
+        end else begin
+            dma_state <= dma_state_n;
+            // start a new transfer when LD_W/LD_A enters its state
+            if (cmd_valid && cmd_ready && (cmd_funct7==CMD_LD_W || cmd_funct7==CMD_LD_A)) begin
+                dma_words_remaining <= cmd_rs2[31:16];
+                dma_spad_addr       <= cmd_rs2[15:0];
+                dma_mem_addr        <= cmd_rs1;
+            end else begin
+                unique case (dma_state)
+                    DMA_REQ: if (mem_req_ready) begin
+                        dma_mem_addr      <= dma_mem_addr + 32'd4;
+                        dma_spad_addr     <= dma_spad_addr + 16'd1;
+                        dma_words_remaining <= dma_words_remaining - 16'd1;
+                    end
+                    default: ;
+                endcase
+            end
+        end
+    end
+
     // Output buffer: per-column post-processed INT8 result (packed flat).
     logic signed [DATA_W-1:0] out_buf [ARRAY_N-1:0];
     always_ff @(posedge clk) begin
@@ -116,14 +195,11 @@ module top_accelerator #(
             for (int oi = 0; oi < ARRAY_N; oi++) out_buf[oi] <= '0;
         end
     end
-    // ---------------- DMA engine ----------------
-    // Reads words from mem into scratchpad (LD_W/LD_A).
-    typedef enum logic [2:0] { DMA_IDLE, DMA_REQ, DMA_WAIT, DMA_DONE } dma_state_t;
-    dma_state_t dma_state = DMA_IDLE;
     // ---------------- FSM (accelerator command execution) ----------------
     typedef enum logic [3:0] {
         ST_IDLE, ST_DECODE, ST_CFG, ST_LD_W, ST_LD_A, ST_EXEC,
-        ST_EXEC_WAIT, ST_READ, ST_BIAS_WR, ST_PERF_RD, ST_ERROR, ST_DONE
+        ST_EXEC_WAIT, ST_EXEC_DRAIN, ST_READ, ST_READ_WAIT, ST_BIAS_WR,
+        ST_PERF_RD, ST_ERROR, ST_DONE
     } state_t;
     state_t state, state_n;
 
@@ -177,9 +253,6 @@ module top_accelerator #(
         cmd_id        = 4'd0;
         mac_a_in      = '0;
         mac_w         = '0;
-        spad_we = 1'b0;
-        spad_addr = '0;
-        spad_wdata = '0;
         unique case (cmd_funct7)
             CMD_CFG:    cmd_id = 4'd0;
             CMD_LD_W:   cmd_id = 4'd1;
@@ -230,11 +303,13 @@ module top_accelerator #(
                         endcase
             ST_CFG:     state_n = ST_DONE;
             ST_LD_W:    if (dma_state==DMA_DONE) state_n = ST_DONE;
-            ST_LD_A:    if (dma_state==DMA_DONE) state_n = ST_DONE;
-            ST_EXEC:    if (exec_col == 2'd3) state_n = ST_EXEC_WAIT;
+            ST_LD_A:    if (dma_state==DMA_DONE) state_n = ST_DONE;            ST_EXEC:    if (exec_col == last_row) state_n = ST_EXEC_WAIT;
                         else                       state_n = ST_EXEC;
-            ST_EXEC_WAIT: state_n = ST_DONE;
+            ST_EXEC_WAIT: if (pp_col == 2'd3) state_n = ST_EXEC_DRAIN;
+                          else                state_n = ST_EXEC_WAIT;
+            ST_EXEC_DRAIN: state_n = ST_DONE;
             ST_READ:    state_n = ST_DONE;
+            ST_READ_WAIT: state_n = ST_IDLE;
             ST_BIAS_WR: state_n = ST_DONE;
             ST_PERF_RD: state_n = ST_DONE;
             ST_ERROR:   state_n = ST_IDLE;     // error is sticky; return to idle
@@ -261,18 +336,25 @@ module top_accelerator #(
     end
 
     // ---------------- Compute: run MAC array + post_process on EXEC ----------------
-    // One column per cycle: iterate c = 0..ARRAY_N-1, accumulate mac_acc_out[c]
-    // then post-process with bias_reg[c] and cfg shift. pp_inst registers its
-    // output: pp_out is valid 2 cycles after pp_en is asserted (pp_acc registered,
-    // then out registered). pp_col1/pp_col2 track exec_col delayed by 1 and 2
-    // cycles respectively, so pp_col2 = the column whose result is on pp_out now.
+    // Dataflow: exec_col counts INPUT ROWS (k dimension). Each ST_EXEC cycle
+    // broadcasts a_in[exec_col] across all rows; stationary weights w[exec_col][c]
+    // accumulate into per-column acc. After K rows, all column accs are complete.
+    // ST_EXEC_WAIT post-processes each column (pp_out valid one cycle after pp_en)
+    // and captures into out_buf[c]. ST_EXEC_DRAIN captures column 3's result.
     logic [$clog2(ARRAY_N)-1:0] exec_col;
-    logic [$clog2(ARRAY_N)-1:0] pp_col1, pp_col2;
+    logic [$clog2(ARRAY_N)-1:0] pp_col;
+    logic [$clog2(ARRAY_N)-1:0] cap_col;  // column whose pp result to capture next
+    logic [$clog2(ARRAY_N)-1:0] dly_pp_col; // column whose pp_out is valid now
+    logic                       pending_pp;
+    logic [$clog2(ARRAY_N)-1:0] last_row; // K-1 truncated to exec_col width
+    assign last_row = cfg_reg[3][$clog2(ARRAY_N)-1:0] - 1'b1;
     always_ff @(posedge clk) begin
         if (reset) begin
             exec_col   <= '0;
-            pp_col1    <= '0;
-            pp_col2    <= '0;
+            pp_col     <= '0;
+            cap_col    <= '0;
+            dly_pp_col <= '0;
+            pending_pp <= 1'b0;
             mac_en     <= 1'b0;
             mac_clear_acc <= 1'b0;
             mac_w_load <= 1'b0;
@@ -287,28 +369,44 @@ module top_accelerator #(
             mac_clear_acc <= 1'b0;
             mac_w_load <= 1'b0;
             pp_en      <= 1'b0;
+            // capture post-processed result one cycle after pp_en asserted
+            if (pending_pp)
+                out_buf[dly_pp_col] <= pp_out;
+            dly_pp_col <= cap_col;
             unique case (state)
                 ST_EXEC: begin
                     mac_en     <= 1'b1;
-                    mac_clear_acc <= 1'b1;
-                    pp_en      <= 1'b1;
-                    pp_acc     <= mac_acc_out[exec_col*ACC_W +: ACC_W];
-                    pp_bias    <= bias_reg[exec_col];
-                    pp_shift   <= cfg_reg[5][DATA_W-1:0];   // CFG index 5 = shift1
-                    // column pipeline: pp_col2 = column whose result is on pp_out now
-                    pp_col1 <= exec_col;
-                    pp_col2 <= pp_col1;
-                    // pp_out now holds result for pp_col2
-                    out_buf[pp_col2] <= pp_out;
-                    if (exec_col == 2'd3)
+                    // clear accumulator only on the first input row of the tile
+                    mac_clear_acc <= (exec_col == '0);
+                    if (exec_col == last_row)   // last input row (K-1)
                         exec_col <= '0;
                     else
                         exec_col <= exec_col + 1'b1;
                 end
                 ST_EXEC_WAIT: begin
-                    // capture last column's result (col 3)
-                    out_buf[pp_col2] <= pp_out;
-                    exec_col <= '0;
+                    // post-process column pp_col; capture previous col's result
+                    pp_en      <= 1'b1;
+                    pp_acc     <= mac_acc_out[pp_col*ACC_W +: ACC_W];
+                    pp_bias    <= bias_reg[pp_col];
+                    pp_shift   <= cfg_reg[5][DATA_W-1:0];
+                    cap_col    <= pp_col;
+                    pending_pp <= 1'b1;
+                    if (pp_col == 2'd3) begin
+                        pp_col <= '0;
+                        // next cycle drain to capture column 3's result
+                    end else
+                        pp_col <= pp_col + 1'b1;
+                end
+                ST_EXEC_DRAIN: begin
+                    // drain cycle: pp_out holds column 3's result; capture it
+                    if (pending_pp)
+                        out_buf[3] <= pp_out;
+                    pp_col     <= '0;
+                    pending_pp <= 1'b0;
+                end
+                ST_READ_WAIT: begin
+                    // captured scratchpad read data into output buffer
+                    out_buf[cmd_rs1[$clog2(ARRAY_N)-1:0]] <= spad_rdata[DATA_W-1:0];
                 end
                 default: ;
             endcase
@@ -326,7 +424,8 @@ module top_accelerator #(
         resp_data_n  = '0;
         unique case (state)
             ST_CFG:    begin resp_valid_n = 1'b1; resp_data_n = cfg_reg[cmd_rs1]; end
-            ST_READ:   begin resp_valid_n = 1'b1; resp_data_n = {{(XLEN-DATA_W){out_buf[cmd_rs1][DATA_W-1]}}, out_buf[cmd_rs1]}; end
+            ST_READ:   begin resp_valid_n = 1'b1;
+                resp_data_n = {{(XLEN-DATA_W){out_buf[cmd_rs1[$clog2(ARRAY_N)-1:0]][DATA_W-1]}}, out_buf[cmd_rs1[$clog2(ARRAY_N)-1:0]]}; end
             ST_BIAS_WR:begin resp_valid_n = 1'b1; resp_data_n = '0; end
             ST_PERF_RD:begin resp_valid_n = 1'b1; resp_data_n = '0; end
             default:   ;
@@ -345,12 +444,8 @@ module top_accelerator #(
         end
     end
 
-    // Tie off DMA / perf / status signals not yet wired (to be driven in Phase 3b).
-    // Driving them to safe defaults avoids UNDRIVEN/UNUSEDSIGNAL lint warnings.
-    assign mem_req_valid   = 1'b0;
-    assign mem_req_addr    = 32'd0;
-    assign mem_req_wen     = 1'b0;
-    assign mem_req_wdata   = 32'd0;
+    // DMA engine drives mem_req_*; the tie-off below only applies if DMA is
+    // disabled at build time. For now DMA is always on and drives these.
 
     // Consume every input/output so no UNUSED/UNDRIVEN warnings remain.
     // This signal is OR'd with 1'b1 so it never gates cmd_ready.

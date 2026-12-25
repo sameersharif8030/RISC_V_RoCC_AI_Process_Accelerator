@@ -43,9 +43,14 @@ int main(int argc, char** argv) {
         dut->clk = 0; dut->reset = 0; dut->eval();
     };
 
+    // Capture the response pulse (asserted 1 cycle after a response-producing
+    // command is accepted). Cleared at the start of each command.
+    static uint32_t last_resp_data = 0;
+
     // Issue one command and wait until accepted (cmd_ready high).
     auto issue_cmd = [&](uint8_t opcode, uint8_t funct7, uint8_t funct3,
                          uint32_t rs1, uint32_t rs2, uint8_t rd) {
+        last_resp_data = 0;
         // wait until IDLE (cmd_ready will be 1)
         for (int w = 0; w < 1000; w++) {
             dut->cmd_valid = 0;
@@ -56,11 +61,24 @@ int main(int argc, char** argv) {
             if (dut->cmd_ready) break;
             dut->clk = 1; dut->eval();
         }
-        // present valid at posedge, hold one cycle
+        // present valid at posedge, hold one cycle (cmd accepted here)
         dut->cmd_valid = 1;
         dut->clk = 1; dut->eval();
         dut->clk = 0; dut->eval();
         dut->cmd_valid = 0;
+        // wait for the resp_valid pulse and capture resp_data
+        for (int w = 0; w < 200; w++) {
+            dut->resp_ready = 1;
+            dut->clk = 0; dut->eval();
+            if (dut->resp_valid) {
+                last_resp_data = dut->resp_data;
+                dut->clk = 1; dut->eval();
+                dut->clk = 0; dut->eval();
+                dut->resp_ready = 0;
+                return;
+            }
+            dut->clk = 1; dut->eval();
+        }
     };
 
     // Wait for a response, then capture it (assume resp_ready=1).
@@ -88,7 +106,7 @@ int main(int argc, char** argv) {
 
     // ---------- CFG: set K=4, N=4, shift1=2 ----------
     // cfg index 3 = K, index 4 = N, index 5 = shift1
-    issue_cmd(0x0B, 0x00, 0b011, 3, 4, 0);   // CFG K=4 (rs1=3 index, rs2=4 value)
+    issue_cmd(0x0B, 0x00, 0b011, 3, 4, 0);   // CFG K=4
     issue_cmd(0x0B, 0x00, 0b011, 4, 4, 0);   // CFG N=4
     issue_cmd(0x0B, 0x00, 0b011, 5, 2, 0);   // CFG shift1=2
 
@@ -105,13 +123,10 @@ int main(int argc, char** argv) {
     // ---------- READ: read output column 0 ----------
     // READ: rs1 = src select (0=output buffer col0), rd = dest
     issue_cmd(0x0B, 0x04, 0b110, 0, 0, 10);   // xd=1,xs1=1,xs2=0 ; rd=10
-    uint32_t resp_data = 0;
-    wait_resp(resp_data);
+    uint32_t resp_data = last_resp_data;
 
-    // C++ reference: acc[col] = sum_r input[r]*weight[r][c];
-    // We don't actually drive scratchpad contents in this step, so the MAC
-    // array sees zeros -> acc=0 -> post-process: (0+bias)>>shift then ReLU.
-    // bias=10, shift=2: (10)>>2 = 2; ReLU -> 2; saturate -> 2.
+    // C++ reference: with scratchpad all zeros, MAC acc=0 -> post-process:
+    // (0 + bias)>>shift then ReLU/sat. bias=10, shift=2: 10>>2 = 2.
     int8_t exp_out = 2;
     int8_t got = (int8_t)resp_data;
     tests++;

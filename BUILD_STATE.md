@@ -2,9 +2,9 @@
 ## Run info
 - Start time: 2026-12-25 (Phase 0)
 - Host: Arch Linux, 7 GB RAM
-- Current phase/step: Phase 3 complete (top accelerator + tb_top_accelerator), moving to Phase 4
-- Last commit hash: (Phase 3 commit)
-- Git state: clean working tree
+- Current phase/step: Phase 3 IN-PROGRESS (DMA engine implemented; tb_top_accelerator.cpp directed test PASSES lint clean; expanding test suite next), moving to Phase 4 when gated
+- Last commit hash: (working tree dirty — top DMA + tb capture fix)
+- Git state: dirty working tree
 
 ## Environment (tool -> found / version / path / MISSING)
 - git -> FOUND /usr/bin/git 2.98.0
