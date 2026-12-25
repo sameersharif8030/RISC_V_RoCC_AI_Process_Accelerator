@@ -1,0 +1,28 @@
+# Data (git-ignored per ROCC build rules)
+data/
+*.idx
+
+# Build / simulation artifacts
+build/
+*.vcd
+*.fst
+sim_build/
+obj_dir/
+*.log
+
+# Logs over 1 MB
+logs/*.log
+!logs/.keep
+
+# Python
+.venv/
+.tools/
+__pycache__/
+*.pyc
+*.pyo
+
+# Temporary
+.tmp/
+
+# OS
+.DS_Store
