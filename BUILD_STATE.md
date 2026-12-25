@@ -48,8 +48,8 @@ Network: yes
 
 ## Phase table
 phase | status | commit | tag
-0 | IN-PROGRESS | - | -
-1 | TODO | - | -
+0 | PASS | 12c1d48 | phase-0-pass
+1 | PASS | - | -
 2 | TODO | - | -
 3 | TODO | - | -
 4 | TODO | - | -
@@ -60,7 +60,33 @@ phase | status | commit | tag
 9 | TODO | - | -
 
 ## Step log
-(per step: goal, commands, measured output, errors, fixes, edge cases checked, commit)
+### Phase 0 step 1: repo hygiene ... (committed 12c1d48)
+
+### Phase 0 step 2: environment probe ... (committed 12c1d48)
+
+### Phase 0 step 3: install missing ... (committed 12c1d48)
+
+### Phase 0 step 4: tier selection ... (committed 12c1d48)
+
+### Phase 0 step 5: dataset access ... (committed 12c1d48)
+
+### Phase 1 step 1: write docs/SPEC.md
+Goal: complete spec with block diagram, parameters, ISA (CFG/LD_W/LD_A/EXEC/READ/BIAS_WR/PERF_RD), funct3 validation, operand packing, memory map, scratchpad rules with $clog2 width + elaboration guard, MAC array, post-process, DMA, response path, perf counters, error handling, reset-anywhere, arithmetic definition, bit-exactness requirement.
+Commands: wrote docs/SPEC.md.
+Measured output: spec written; re-read for contradictions (self-consistent).
+Errors: none.
+Fixes: none.
+Edge cases: length==0 no-op, k_len==0 defined, out-of-range spad reject+error flag, misaligned mem addr reject, wrong opcode ignored.
+Commit: pending (tag phase-1-pass)
+
+### Phase 1 step 2: independent golden model (golden/model.py + golden/test_model.py)
+Goal: integer-exact golden model from spec only; unit tests with hand-computed vectors + properties (saturation, shift floor, tile-order commutativity, infer shapes).
+Commands: wrote golden/model.py, golden/test_model.py; ran `python3 golden/model.py` and `python3 golden/test_model.py`; ran `ruff check golden/`.
+Measured output: model self-test ALL PASS; unit tests ALL PASS; ruff All checks passed (0 findings).
+Errors: ruff initially flagged 15 findings (unused import struct, deprecated typing.List/Tuple, unused INT8_MAX/INT8_MIN, unused vars result/labels/preds, unsorted imports).
+Fixes: removed struct import, switched typing to builtin generics, removed unused imports/vars, prefixed unused vars, removed placeholder var; ruff --fix handled safe ones, manual for the rest.
+Edge cases: sat8(+/-128/127/0), shift floor toward -inf for negatives, post-process ReLU/saturation, accumulate preserve, tile-order commutativity, infer output shapes/dtypes.
+Commit: pending (tag phase-1-pass)
 
 ### Phase 0 step 1: repo hygiene
 Goal: .gitignore, README stub, BUILD_STATE.md, results/, logs/, Makefile with lint/test/sim/synth/report/clean/all targets.
