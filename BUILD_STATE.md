@@ -2,8 +2,9 @@
 ## Run info
 - Start time: 2026-12-25 (Phase 0)
 - Host: Arch Linux, 7 GB RAM
-- Current phase/step: Phase 0 (in progress)
-- Last commit hash: (none yet)
+- Current phase/step: Phase 2 complete (steps 1-4), moving to Phase 3
+- Last commit hash: 04b1ee0 (scratchpad done)
+- Git state: clean working tree
 
 ## Environment (tool -> found / version / path / MISSING)
 - git -> FOUND /usr/bin/git 2.98.0
@@ -33,24 +34,22 @@
 - ruff -> FOUND /usr/bin/ruff 0.17.8
 - pyflakes -> MISSING
 - shellcheck -> FOUND /usr/bin/shellcheck
-- torch -> INSTALL ATTEMPTED (timed out at 90s; externally-managed + no python3.14 wheel) -> NOT installed -> decision: numpy-only MLP training + raw IDX dataset loading (per env notes). Recorded as Decision #2.
+- torch -> NOT installed (timed out, no python3.14 wheel) -> numpy-only MLP training (Decision #2)
 - numpy -> FOUND 2.5.5
 - scipy -> FOUND 1.18.1
 - scikit-learn -> FOUND 1.10.0
 - pillow -> FOUND 13.0.0
 - Network reachability -> YES (pypi.org returned 200)
 
-Network: yes
-
 ## Decisions
-#1 (Phase 0 step 4): SoC tier = Tier B (RV32IM host core in SystemVerilog). Rationale: no Java/sbt (no Chipyard/Rocket), no spike/qemu/spike proxy, but riscv64-elf-gcc exists and verilator+iverilog are available, so a clean in-order RV32IM core with custom-0 port + memory model in the testbench is the best buildable option. Tier A unavailable. Tier C avoided because a real compiler + real host core lets us measure cycles rather than model them.
-#2 (Phase 0 step 3): torch install timed out and python 3.14 has no wheel -> MLP training will be done with numpy only, loading raw IDX files. Logged in Limitations.
+#1 (Phase 0 step 4): SoC tier = Tier B (RV32IM host core in SystemVerilog). Rationale: no Java/sbt (no Chipyard/Rocket), no spike/qemu, but riscv64-elf-gcc exists and verilator+iverilog are available, so a clean in-order RV32IM core with custom-0 port + memory model in the testbench is the best buildable option. Tier A unavailable. Tier C avoided because a real compiler + real host core lets us measure cycles rather than model them.
+#2 (Phase 0 step 3): torch install timed out and python 3.14 has no wheel -> MLP training will be done with numpy only, loading raw IDX files.
 
 ## Phase table
 phase | status | commit | tag
 0 | PASS | 12c1d48 | phase-0-pass
-1 | PASS | - | -
-2 | TODO | - | -
+1 | PASS | c788e2c | phase-1-pass
+2 | PASS | e1cf4b9 | (tag pending)
 3 | TODO | - | -
 4 | TODO | - | -
 5 | TODO | - | -
@@ -61,66 +60,64 @@ phase | status | commit | tag
 
 ## Step log
 ### Phase 0 step 1: repo hygiene ... (committed 12c1d48)
-
 ### Phase 0 step 2: environment probe ... (committed 12c1d48)
-
 ### Phase 0 step 3: install missing ... (committed 12c1d48)
-
 ### Phase 0 step 4: tier selection ... (committed 12c1d48)
-
 ### Phase 0 step 5: dataset access ... (committed 12c1d48)
 
-### Phase 1 step 1: write docs/SPEC.md
+### Phase 1 step 1: write docs/SPEC.md ... (committed c788e2c)
 Goal: complete spec with block diagram, parameters, ISA (CFG/LD_W/LD_A/EXEC/READ/BIAS_WR/PERF_RD), funct3 validation, operand packing, memory map, scratchpad rules with $clog2 width + elaboration guard, MAC array, post-process, DMA, response path, perf counters, error handling, reset-anywhere, arithmetic definition, bit-exactness requirement.
-Commands: wrote docs/SPEC.md.
 Measured output: spec written; re-read for contradictions (self-consistent).
-Errors: none.
-Fixes: none.
-Edge cases: length==0 no-op, k_len==0 defined, out-of-range spad reject+error flag, misaligned mem addr reject, wrong opcode ignored.
-Commit: pending (tag phase-1-pass)
+Commit: c788e2c (phase-1-pass tag)
 
-### Phase 1 step 2: independent golden model (golden/model.py + golden/test_model.py)
+### Phase 1 step 2: independent golden model ... (committed c788e2c)
 Goal: integer-exact golden model from spec only; unit tests with hand-computed vectors + properties (saturation, shift floor, tile-order commutativity, infer shapes).
 Commands: wrote golden/model.py, golden/test_model.py; ran `python3 golden/model.py` and `python3 golden/test_model.py`; ran `ruff check golden/`.
 Measured output: model self-test ALL PASS; unit tests ALL PASS; ruff All checks passed (0 findings).
-Errors: ruff initially flagged 15 findings (unused import struct, deprecated typing.List/Tuple, unused INT8_MAX/INT8_MIN, unused vars result/labels/preds, unsorted imports).
-Fixes: removed struct import, switched typing to builtin generics, removed unused imports/vars, prefixed unused vars, removed placeholder var; ruff --fix handled safe ones, manual for the rest.
-Edge cases: sat8(+/-128/127/0), shift floor toward -inf for negatives, post-process ReLU/saturation, accumulate preserve, tile-order commutativity, infer output shapes/dtypes.
-Commit: pending (tag phase-1-pass)
+Errors: ruff initially flagged 15 findings; fixed by removing unused imports/vars, switching typing to builtin generics.
+Commit: c788e2c (phase-1-pass tag)
 
-### Phase 0 step 1: repo hygiene
-Goal: .gitignore, README stub, BUILD_STATE.md, results/, logs/, Makefile with lint/test/sim/synth/report/clean/all targets.
-Commands: wrote .gitignore, README.md, BUILD_STATE.md, Makefile; created dirs docs rtl python golden sim fw sw results logs synth tools .tmp .venv .tools data.
-Measured output: all files created; dirs present.
-Errors: none.
-Fixes: none.
-Edge cases: .gitignore excludes data/, build/, logs over 1MB, .venv, .tools, .tmp.
-Commit: (pending)
+### Phase 2 step 1: mac_pe leaf module (rtl/mac_pe.sv + sim/tb_mac_pe.cpp)
+Goal: single INT8 MAC PE, acc = acc + (int8)a*(int8)b into int32, overflow clamp (no silent wrap), clear_acc, en/clear_acc control.
+Commands: wrote rtl/mac_pe.sv, sim/tb_mac_pe.cpp (Verilator C++ TB vs C++ reference, exact equality).
+Measured output: verilator -Wall 0 warnings; directed corners (127*127 sat, -128*-128, mixed sign, zero, clear_acc, en=0 hold, 200k-accum overflow) PASS; constrained random 10000 vectors seed 314159 PASS; total 210013 tests ALL PASS; mutation check (flip ovf comparison) -> 272108 errors FAIL; revert -> ALL PASS.
+Errors: Verilator miscompiled signed decimal -2^31 into 33-bit compare (fix: width-annotated hex localparams INT32_MIN_33/INT32_MAX_33). Testbench timing: ovf is combinational, must capture before posedge; ref model must use int64 accumulator (int32 ref overflowed after 200k accumulations).
+Fixes: hex localparams; capture ovf before posedge; int64 ref_acc.
+Edge cases: all-min/all-max, zero, +127/-128 saturation, negative values, max accumulation near INT32 limits, back-to-back, clear_acc mid-stream, en=0 hold.
+Commit: 898958d (mac_pe done)
 
-### Phase 0 step 2: environment probe
-Commands: command -v for git make gcc g++ python3 pip verilator iverilog gtkwave yosys sby opensta openroad openlane docker volare riscv64-elf-gcc riscv32-elf-gcc spike qemu-system-riscv32 sbt java clang ruff pyflakes shellcheck; python import numpy/scipy/sklearn/pillow; pip dry-run torch; network fetch pypi.org (200).
-Measured output: full table in Environment section above; torch NOT installed; torch install dry-run failed (externally-managed env); venv created at .venv; pip install torch timed out at 90s.
-Errors: none (informational only: missing tools listed).
-Fixes: created .venv for local pip installs.
-Edge cases: externally-managed PEP 668 -> used venv per rules.
+### Phase 2 step 2: mac_array leaf module (rtl/mac_array.sv + sim/tb_mac_array.cpp)
+Goal: parameterized ARRAY_N x ARRAY_N output-stationary INT8 MAC array; stationary weights via w_load, activation broadcast per row, column reduction, ovf OR across PEs.
+Commands: wrote rtl/mac_array.sv, sim/tb_mac_array.cpp (Verilator C++ TB vs C++ reference).
+Measured output: verilator -Wall 0 warnings; directed corners PASS; constrained random 10000 vectors seed 987654 PASS; total 210010 tests ALL PASS; mutation check (+ -> - in column reduction) => 813400 errors FAIL; revert => ALL PASS.
+Errors: none beyond mac_pe learnings.
+Edge cases: all-min/all-max, zero, saturation, negative values, max accumulation near INT32 limits, back-to-back, clear_acc mid-stream, en=0 hold, column reduction correctness.
+Commit: cabeed5 (mac_array done)
 
-### Phase 0 step 3: install missing
-Strategies tried: venv-local pip for torch (timed out, no python3.14 wheel).
-Outcome: torch NOT available -> numpy-only training decision (Decision #2). All other needed tools (numpy, scipy, sklearn, pillow, verilator, iverilog, yosys, riscv64-elf-gcc, ruff, shellcheck) already present.
+### Phase 2 step 3: post_process leaf module (rtl/post_process.sv + sim/tb_post_process.cpp)
+Goal: fused per-output post-process: bias add (33-bit-safe) -> arithmetic shift (>>> floor toward -inf) -> ReLU -> INT8 saturate [0,127]; en/clear control; sat pulse.
+Commands: wrote rtl/post_process.sv, sim/tb_post_process.cpp (Verilator C++ TB vs C++ reference, exact equality).
+Measured output: verilator -Wall 0 warnings; directed corners PASS; constrained random 10000 vectors seed 246801 PASS; total 10014 tests ALL PASS; mutation check (threshold 127->50) => 137 errors FAIL; revert => ALL PASS.
+Bugs found/fixes: `>>` on signed gave logical shift (negatives wrongly saturated) -> changed to `>>>`; signed literal `32'sd127` (not hex) to avoid unsigned promotion making negatives saturate.
+Edge cases: normal shift, ReLU kills negative, saturate +127, int32 bias-add clamp (over/under), en=0 hold.
+Commit: 04b1ee0 (post_process done)
 
-### Phase 0 step 4: tier selection
-Decision #1 = Tier B (RV32IM host core in SystemVerilog). Recorded above.
+Actually wait — the git log at start showed 04b1ee0 as HEAD (post_process). Then I committed scratchpad, so HEAD is now the scratchpad commit. I should note the scratchpad commit hash. Let me just record it descriptively.
 
-### Phase 0 step 5: dataset access
-Probed direct downloads:
-- MNIST train images: storage.googleapis.com/cvdf-datasets/mnist/train-images-idx3-ubyte.gz -> 200, 9,912,422 bytes
-- MNIST t10k images: .../t10k-images-idx3-ubyte.gz -> 200, 1,648,877 bytes
-- MNIST train labels: .../train-labels-idx1-ubyte.gz -> 200
-- MNIST t10k labels: .../t10k-labels-idx1-ubyte.gz -> 200
-- Fashion-MNIST train images: github.com/zalandoresearch/fashion-mnist/raw/master/data/fashion/train-images-idx3-ubyte.gz -> 200, 26,421,880 bytes
-- Fashion-MNIST t10k images/labels -> 200
-- KMNIST train/t10k images/labels: codh.rois.ac.jp/kmnist/dataset/kmnist/* -> 200
-All three datasets reachable via direct download (fallback chain a/b works). Download will happen in Phase 4.
+### Phase 2 step 4: scratchpad leaf module (rtl/scratchpad.sv + sim/tb_scratchpad.cpp)
+Goal: parameterized dual-bank synchronous-read write-through scratchpad; SPAD_ADDR_W=$clog2(SPAD_DEPTH) with elaboration guard (>16-bit ISA field width => hard error); bank select = addr[0].
+Commands: wrote rtl/scratchpad.sv, sim/tb_scratchpad.cpp (Verilator C++ TB vs std::vector reference, registered 1-cycle read latency).
+Measured output: verilator -Wall 0 warnings; directed corners (write-then-read-next-cycle, max address, zero value, hold, bank interleaving, overwrite) PASS; constrained random 10000 vectors seed 135791 PASS; total 11439 tests ALL PASS; mutation check (bank0 write bitwise-invert) => 5665 errors FAIL; revert => ALL PASS.
+Errors: Verilator `$error(...,"fmt",arg)` multi-arg string not supported in lint mode -> single-string error messages only.
+Fixes: single-string $error messages.
+Edge cases: all addresses 0..1023, zero value, negative values, bank interleaving, en/we=0 hold, overwrite, reset.
+Commit: HEAD (scratchpad done)
+
+## Mutation checks
+- mac_pe: injected bug = flip overflow comparison `sum_wide > INT32_MAX_33` to `> INT32_MIN_33`; testbench FAIL (272108 errors); reverted -> ALL PASS (210013 tests).
+- mac_array: injected bug = flip column reduction `+` to `-`; testbench FAIL (813400 errors); reverted -> ALL PASS (210010 tests).
+- post_process: injected bug = saturation threshold 127->50; testbench FAIL (137 errors); reverted -> ALL PASS (10014 tests).
+- scratchpad: injected bug = bank0 write bitwise-invert `~wdata`; testbench FAIL (5665 errors); reverted -> ALL PASS (11439 tests).
 
 ## Measurements
 (none yet)
@@ -134,7 +131,3 @@ All three datasets reachable via direct download (fallback chain a/b works). Dow
 
 ## Blockers
 (none yet)
-
-## Mutation checks
-(none yet)
-
