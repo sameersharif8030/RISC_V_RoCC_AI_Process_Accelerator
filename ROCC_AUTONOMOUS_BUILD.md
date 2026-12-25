@@ -253,3 +253,11 @@ Per module:
 ---
 
 **BEGIN NOW at Phase 0. Do not summarize this file back. Do not ask questions. Execute.**
+
+
+---
+## ENVIRONMENT NOTES (from the human, read before Phase 0)
+- OS is Arch Linux. The RISC-V compiler is named riscv64-elf-gcc (NOT riscv64-unknown-elf-gcc). Use it with -march=rv32im_zicsr -mabi=ilp32.
+- Python is 3.14, so torch may have no wheel. If torch fails to install, train the MLPs with numpy only and load datasets from raw IDX files.
+- Only 7 GB RAM: use make -j4 at most.
+- Sky130, OpenROAD and OpenLane are NOT installed. Mark PPA as UNMEASURED and do not spend long trying to install them.
