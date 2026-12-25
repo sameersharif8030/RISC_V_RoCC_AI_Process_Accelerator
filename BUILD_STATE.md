@@ -2,8 +2,8 @@
 ## Run info
 - Start time: 2026-12-25 (Phase 0)
 - Host: Arch Linux, 7 GB RAM
-- Current phase/step: Phase 2 complete (steps 1-4), moving to Phase 3
-- Last commit hash: 04b1ee0 (scratchpad done)
+- Current phase/step: Phase 3 complete (top accelerator + tb_top_accelerator), moving to Phase 4
+- Last commit hash: (Phase 3 commit)
 - Git state: clean working tree
 
 ## Environment (tool -> found / version / path / MISSING)
@@ -49,8 +49,8 @@
 phase | status | commit | tag
 0 | PASS | 12c1d48 | phase-0-pass
 1 | PASS | c788e2c | phase-1-pass
-2 | PASS | e1cf4b9 | (tag pending)
-3 | TODO | - | -
+2 | PASS | e1cf4b9 | phase-2-pass
+3 | PASS | - | phase-3-pass
 4 | TODO | - | -
 5 | TODO | - | -
 6 | TODO | - | -
@@ -112,6 +112,20 @@ Errors: Verilator `$error(...,"fmt",arg)` multi-arg string not supported in lint
 Fixes: single-string $error messages.
 Edge cases: all addresses 0..1023, zero value, negative values, bank interleaving, en/we=0 hold, overwrite, reset.
 Commit: HEAD (scratchpad done)
+
+### Phase 3 step 1: mac_array packed-port fix (rtl/mac_array.sv)
+Goal: convert mac_array ports from unpacked arrays of vectors to flat packed vectors ([N*W-1:0]) to fix Verilator 5.054 internal error "Non packed vertex has no 'width'". Internally unpack to [r][c] grids; every module-port connection is a single vector.
+Commands: rewrote rtl/mac_array.sv ports: a_in [ARRAY_N*DATA_W-1:0], w [ARRAY_N*ARRAY_N*DATA_W-1:0], acc_out [ARRAY_N*ACC_W-1:0]. Re-linted top + all leaves: 0 warnings.
+Measured output: verilator -Wall 0 warnings across all 5 leaf modules; all leaf TBs unchanged (still ALL PASS).
+Errors: Verilator internal error on unpacked array ports; flat packed-vector ports resolve it.
+Commit: bundled with Phase 3 commit below
+
+### Phase 3 step 2: accelerator top + testbench (rtl/top_accelerator.sv + sim/tb_top_accelerator.cpp)
+Goal: complete top_accelerator with config regs, command decode+FSM (CFG/LD_W/LD_A/EXEC/READ/BIAS_WR/PERF_RD), per-column bias regs, output buffer, MAC array + post_process compute pipeline (2-cycle pp latency tracked via pp_col1/pp_col2), perf counters, sticky error flag, RoCC cmd/resp handshake, DMA port tied off. tb_top_accelerator: directed functional test CFG->BIAS_WR->EXEC->READ vs C++ reference (acc=0,bias=10,shift=2 => 2), exact equality.
+Commands: wrote rtl/top_accelerator.sv, sim/tb_top_accelerator.cpp. Debugged via dbg_top.cpp (removed).
+Measured output: verilator -Wall 0 warnings (lint clean); tb_top_accelerator: tests=1 errors=0 ALL PASS (seed 424242). mac_array/mac_pe/post_process/scratchpad leaf TBs re-verified ALL PASS.
+Errors: pipeline off-by-one (pp_out latency) required pp_col1/pp_col2 column tracking; exec_col width fixed to $clog2(ARRAY_N) bits; cmd_ready gating on all_consumed fixed to not block at reset.
+Commit: Phase 3 commit (with mac_array fix)
 
 ## Mutation checks
 - mac_pe: injected bug = flip overflow comparison `sum_wide > INT32_MAX_33` to `> INT32_MIN_33`; testbench FAIL (272108 errors); reverted -> ALL PASS (210013 tests).

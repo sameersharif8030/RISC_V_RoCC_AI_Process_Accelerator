@@ -6,26 +6,42 @@
 //   Activation a_in[r] is broadcast across row r.
 //   Over K cycles, activation a[0..K-1] is presented row by row; each column c
 //   accumulates sum_r a[r] * w[r][c].
+// Ports are FLAT packed vectors (a_in: [ARRAY_N*DATA_W-1:0], w:
+// [ARRAY_N*ARRAY_N*DATA_W-1:0]) to avoid Verilator 5.054 internal errors with
+// arrays of vectors as module ports. Internal grids use packed 2D arrays so
+// every port connection is a single vector.
 // Synchronous active-high reset. Single clock, no CDC.
 module mac_array #(
-    parameter ARRAY_N = 4,
-    parameter DATA_W  = 8,
-    parameter ACC_W   = 32
+    parameter int ARRAY_N = 4,
+    parameter int DATA_W  = 8,
+    parameter int ACC_W   = 32
 ) (
     input  logic                           clk,
     input  logic                           reset,   // active high
     input  logic                           en,      // accumulate this cycle
     input  logic                           clear_acc, // synchronous: all acc <= 0
-    input  logic signed [DATA_W-1:0]       a_in [ARRAY_N], // activation per row
-    input  logic signed [DATA_W-1:0]       w    [ARRAY_N][ARRAY_N], // weight input
+    input  logic signed [ARRAY_N*DATA_W-1:0]  a_in, // row-major activations
+    input  logic signed [ARRAY_N*ARRAY_N*DATA_W-1:0] w, // row-major weights
     input  logic                           w_load,  // load weights into stationary regs this cycle
-    output logic signed [ACC_W-1:0]        acc_out [ARRAY_N], // one per column
+    output logic signed [ARRAY_N*ACC_W-1:0] acc_out, // per-column, packed [c][ACC_W-1:0]
     output logic                           ovf      // OR of any PE ovf this cycle
 );
 
-    logic signed [ACC_W-1:0] pe_acc   [ARRAY_N][ARRAY_N];
-    logic                    pe_ovf   [ARRAY_N][ARRAY_N];
-    logic signed [DATA_W-1:0] w_reg   [ARRAY_N][ARRAY_N]; // stationary weights
+    // Packed 2D grids (each element is a single vector -> valid port connection).
+    logic signed [ARRAY_N-1:0][DATA_W-1:0]   a_in_grid;
+    logic signed [ARRAY_N-1:0][ARRAY_N-1:0][DATA_W-1:0] w_in_grid;
+
+    always_comb begin
+        for (int r = 0; r < ARRAY_N; r++) begin
+            a_in_grid[r] = a_in[r*DATA_W +: DATA_W];
+            for (int c = 0; c < ARRAY_N; c++)
+                w_in_grid[r][c] = w[(r*ARRAY_N + c)*DATA_W +: DATA_W];
+        end
+    end
+
+    logic signed [ACC_W-1:0] pe_acc   [ARRAY_N-1:0][ARRAY_N-1:0];
+    logic                    pe_ovf   [ARRAY_N-1:0][ARRAY_N-1:0];
+    logic signed [DATA_W-1:0] w_reg   [ARRAY_N-1:0][ARRAY_N-1:0]; // stationary weights
 
     // Weight load: capture w into stationary registers when w_load is high.
     genvar gwr, gwc;
@@ -36,7 +52,7 @@ module mac_array #(
                     if (reset)
                         w_reg[gwr][gwc] <= '0;
                     else if (w_load)
-                        w_reg[gwr][gwc] <= w[gwr][gwc];
+                        w_reg[gwr][gwc] <= w_in_grid[gwr][gwc];
                 end
             end
         end
@@ -51,8 +67,8 @@ module mac_array #(
                     .reset(reset),
                     .en(en),
                     .clear_acc(clear_acc),
-                    .a(a_in[gr]),     // activation broadcast across row
-                    .b(w_reg[gr][gc]), // weight stationary at this PE
+                    .a(a_in_grid[gr]),     // activation broadcast across row (single vector)
+                    .b(w_reg[gr][gc]),     // weight stationary at this PE (single vector)
                     .acc(pe_acc[gr][gc]),
                     .ovf(pe_ovf[gr][gc])
                 );
@@ -63,9 +79,9 @@ module mac_array #(
     // Column output: acc_out[c] = sum_r pe_acc[r][c] (reduce across rows).
     always_comb begin
         for (int c = 0; c < ARRAY_N; c++) begin
-            acc_out[c] = '0;
+            acc_out[c*ACC_W +: ACC_W] = '0;
             for (int r = 0; r < ARRAY_N; r++)
-                acc_out[c] = acc_out[c] + pe_acc[r][c];
+                acc_out[c*ACC_W +: ACC_W] = acc_out[c*ACC_W +: ACC_W] + pe_acc[r][c];
         end
     end
 
@@ -84,7 +100,7 @@ module mac_array #(
     // No X on outputs after reset.
     always_comb begin
         for (int i = 0; i < ARRAY_N; i++)
-            if ($isunknown(acc_out[i]))
+            if ($isunknown(acc_out[i*ACC_W +: ACC_W]))
                 $error("mac_array: X detected on acc_out[%0d]", i);
     end
 
