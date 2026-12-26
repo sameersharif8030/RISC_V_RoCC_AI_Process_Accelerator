@@ -1,0 +1,26 @@
+{
+  "seed": 20261226,
+  "datasets": {
+    "mnist": {
+      "n_test": 10000,
+      "float_accuracy": 0.8676,
+      "quant_accuracy": 0.8448,
+      "shift1": 11,
+      "shift2": 8
+    },
+    "fmnist": {
+      "n_test": 10000,
+      "float_accuracy": 0.6938,
+      "quant_accuracy": 0.5807,
+      "shift1": 12,
+      "shift2": 7
+    },
+    "kmnist": {
+      "n_test": 10000,
+      "float_accuracy": 0.6196,
+      "quant_accuracy": 0.5894,
+      "shift1": 11,
+      "shift2": 9
+    }
+  }
+}

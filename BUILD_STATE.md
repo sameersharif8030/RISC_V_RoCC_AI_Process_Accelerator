@@ -2,7 +2,7 @@
 ## Run info
 - Start time: 2026-12-25 (Phase 0)
 - Host: Arch Linux, 7 GB RAM
-- Current phase/step: Phase 3 IN-PROGRESS (DMA engine implemented; tb_top_accelerator.cpp directed test PASSES lint clean; expanding test suite next), moving to Phase 4 when gated
+- Current phase/step: Phase 3 DONE (tagged phase-3-pass); starting Phase 4 (train numpy MLP, quantize, export weights/images).
 - Last commit hash: 6f137ad
 - Git state: clean working tree
 
