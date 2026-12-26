@@ -50,7 +50,7 @@ phase | status | commit | tag
 0 | PASS | 12c1d48 | phase-0-pass
 1 | PASS | c788e2c | phase-1-pass
 2 | PASS | e1cf4b9 | phase-2-pass
-3 | PASS | - | phase-3-pass
+3 | IN-PROGRESS | 193e908 | (retag pending - see step log)
 4 | TODO | - | -
 5 | TODO | - | -
 6 | TODO | - | -

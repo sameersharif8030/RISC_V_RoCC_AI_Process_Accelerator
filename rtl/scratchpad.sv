@@ -49,10 +49,14 @@ module scratchpad #(
     assign bank_sel  = addr[0];
     assign bank_addr = addr[SPAD_ADDR_W-1:1];
 
-    // Write path: write-through to selected bank
+    // Write path: write-through to selected bank. Reset clears the array so
+    // reset leaves no stale state (spec section 15).
     always_ff @(posedge clk) begin
         if (reset) begin
-            // reset not required for behavioral SRAM content, but keep clean
+            for (int i = 0; i < BANK_DEPTH; i++) begin
+                bank0[i] <= '0;
+                bank1[i] <= '0;
+            end
         end else if (we) begin
             if (!bank_sel)
                 bank0[bank_addr] <= wdata;
