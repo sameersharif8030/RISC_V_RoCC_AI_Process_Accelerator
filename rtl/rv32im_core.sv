@@ -45,12 +45,28 @@ module rv32im_core #(
     output logic                   rocc_cmd_valid,
     input  logic                   rocc_cmd_ready,
     output logic [6:0]             rocc_cmd_funct7,
-    output logic [6:0]             rocc_cmd_funct3,
+    output logic [2:0]             rocc_cmd_funct3,
     output logic [XLEN-1:0]        rocc_cmd_rs1,
     output logic [XLEN-1:0]        rocc_cmd_rs2,
     output logic [4:0]             rocc_cmd_rd,
 
-    // ---------------- RoCC response (accel -> host) ---------------------
+    // observability
+    output logic [XLEN-1:0]        top_ex_alu_out,
+    output logic [4:0]             top_ex_rd,
+    output logic                   top_ex_valid,
+    output logic [4:0]             top_ex_rs1,
+    output logic [4:0]             top_ex_rs2,
+    output logic [XLEN-1:0]        top_ex_rs1_val,
+    output logic [XLEN-1:0]        top_ex_rs2_val,
+    output logic [XLEN-1:0]        top_alu_a,
+    output logic [XLEN-1:0]        top_alu_b,
+    output logic [XLEN-1:0]        top_alu_sum,
+    output logic                   top_mem_rd_we,
+    output logic [4:0]             top_mem_rd_addr,
+    output logic [XLEN-1:0]        top_mem_rd_val,
+    output logic [6:0]             top_ex_opcode,
+    output logic [31:0]            top_id_instr,
+    output logic [31:0]            top_ex_instr,
     input  logic                   rocc_resp_valid,
     output logic                   rocc_resp_ready,
     input  logic [4:0]             rocc_resp_rd,
@@ -84,12 +100,13 @@ module rv32im_core #(
     logic [XLEN-1:0] rs1_val, rs2_val;
     logic [XLEN-1:0] regfile [31:0];
 
-    logic is_custom0, is_load, is_store, is_branch, is_jal, is_jalr;
+    logic is_custom0, is_op_imm, is_load, is_store, is_branch, is_jal, is_jalr;
     logic is_auipc, is_lui;
 
     // ---------------- EX stage ----------------
     logic [XLEN-1:0] ex_pc, ex_rs1_val, ex_rs2_val, ex_imm;
     logic [4:0]      ex_rd;
+    logic [4:0]      ex_rs1, ex_rs2;
     logic [2:0]      ex_funct3;
     logic [6:0]      ex_funct7, ex_opcode;
     logic            ex_valid;
@@ -174,6 +191,7 @@ module rv32im_core #(
     assign imm_u  = {u_imm, 12'b0};
 
     assign is_custom0 = (opcode == 7'b0001011);      // 0x0B
+    assign is_op_imm  = (opcode == 7'b0010011);      // 0x13
     assign is_load    = (opcode == 7'b0000011);
     assign is_store   = (opcode == 7'b0100011);
     assign is_branch  = (opcode == 7'b1100011);
@@ -191,10 +209,14 @@ module rv32im_core #(
             if (mem_rd_addr == rs1) rs1_val = mem_rd_val;
             if (mem_rd_addr == rs2) rs2_val = mem_rd_val;
         end
-        // Forward EX-stage ALU result if it targets an ID-source reg.
-        if (ex_valid && ex_rd != 5'd0 && !mem_rd_we) begin
-            if (ex_rd == rs1) rs1_val = ex_alu_out;
-            if (ex_rd == rs2) rs2_val = ex_alu_out;
+        // Forward EX-stage ALU result if it targets an ID-source reg and MEM
+        // is not already forwarding to that same reg (MEM is newer, wins on
+        // per-register conflict).
+        if (ex_valid && ex_rd != 5'd0) begin
+            if (!(mem_rd_we && mem_rd_addr != 5'd0 && mem_rd_addr == rs1 && rs1 != 5'd0) &&
+                rs1 != 5'd0 && ex_rd == rs1) rs1_val = ex_alu_out;
+            if (!(mem_rd_we && mem_rd_addr != 5'd0 && mem_rd_addr == rs2 && rs2 != 5'd0) &&
+                rs2 != 5'd0 && ex_rd == rs2) rs2_val = ex_alu_out;
         end
     end
 
@@ -202,6 +224,7 @@ module rv32im_core #(
     logic [XLEN-1:0] ex_imm_next;
     always_comb begin
         if (is_lui || is_auipc)       ex_imm_next = imm_u;
+        else if (is_op_imm)           ex_imm_next = imm_i;
         else if (is_load || is_jalr)  ex_imm_next = imm_i;
         else if (is_store)            ex_imm_next = imm_s;
         else if (is_branch)           ex_imm_next = imm_sb;
@@ -213,12 +236,15 @@ module rv32im_core #(
     always_ff @(posedge clk) begin
         if (reset) begin
             ex_pc      <= '0; ex_rs1_val <= '0; ex_rs2_val <= '0;
+            ex_rs1     <= '0; ex_rs2     <= '0;
             ex_imm     <= '0; ex_rd    <= '0; ex_funct3  <= '0;
             ex_funct7  <= '0; ex_opcode<= '0; ex_valid   <= 1'b0;
         end else if (!stall_ifid) begin
             ex_pc     <= id_pc;
             ex_rs1_val<= rs1_val;
             ex_rs2_val<= rs2_val;
+            ex_rs1    <= rs1;
+            ex_rs2    <= rs2;
             ex_imm    <= ex_imm_next;
             ex_rd     <= rd;
             ex_funct3 <= funct3;
@@ -237,7 +263,8 @@ module rv32im_core #(
     assign alu_a = ex_rs1_val;
     assign alu_b = (ex_opcode == 7'b0110111 || ex_opcode == 7'b0010111) ? ex_imm :
                    (ex_opcode == 7'b0010011 || ex_opcode == 7'b0000011 ||
-                    ex_opcode == 7'b1100111 || ex_opcode == 7'b0001011) ? ex_imm : ex_rs2_val;
+                    ex_opcode == 7'b1100111 || ex_opcode == 7'b0001011 ||
+                    ex_opcode == 7'b0100011) ? ex_imm : ex_rs2_val;
 
     logic [XLEN-1:0] alu_sum;
     logic            alu_eq, alu_lt, alu_ltu;
@@ -324,10 +351,12 @@ module rv32im_core #(
             mem_rd_val   <= '0; mem_rd_addr <= '0; mem_rd_we <= 1'b0;
         end else begin
             mem_rd_we <= 1'b0;
-            // default: ALU result writes back
+            // default: ALU result writes back (unless load/store override)
             mem_rd_val <= ex_alu_out;
             mem_rd_addr <= ex_rd;
 
+            if (ex_valid && !is_load && !is_store)
+                mem_rd_we <= 1'b1;
             if (ex_valid && (is_load || is_store)) begin
                 mem_rd_we <= (ex_opcode == 7'b0100011);
                 mem_rd_val <= alu_sum;  // address
@@ -384,18 +413,39 @@ module rv32im_core #(
     end
 
     assign rocc_cmd_funct7 = ex_funct7;
-    assign rocc_cmd_funct3 = {4'b0, ex_funct3};
+    assign rocc_cmd_funct3 = ex_funct3;
     assign rocc_cmd_rs1    = ex_rs1_val;
     assign rocc_cmd_rs2    = ex_rs2_val;
     assign rocc_cmd_rd     = ex_rd;
+
+    // ---------------- Pipeline observability ----------------
+    assign top_ex_alu_out   = ex_alu_out;
+    assign top_ex_rd        = ex_rd;
+    assign top_ex_valid     = ex_valid;
+    assign top_ex_rs1       = ex_rs1;
+    assign top_ex_rs2       = ex_rs2;
+    assign top_ex_rs1_val   = ex_rs1_val;
+    assign top_ex_rs2_val   = ex_rs2_val;
+    assign top_alu_a        = alu_a;
+    assign top_alu_b        = alu_b;
+    assign top_alu_sum      = alu_sum;
+    assign top_mem_rd_we    = mem_rd_we;
+    assign top_mem_rd_addr  = mem_rd_addr;
+    assign top_mem_rd_val   = mem_rd_val;
+    assign top_ex_opcode    = ex_opcode;
+    assign top_id_instr     = id_instr;
+    assign top_ex_instr     = {ex_opcode, ex_funct7, ex_rs2, ex_rs1, ex_funct3, ex_rd};
 
     // RoCC response ready: accept whenever
     assign rocc_resp_ready = 1'b1;
 
     // ---------------- Data memory ----------------
-    assign dmem_req_valid  = ex_valid && (is_load || is_store) && !cmd_pending;
+    logic ex_is_load, ex_is_store;
+    assign ex_is_load  = (ex_opcode == 7'b0000011);
+    assign ex_is_store = (ex_opcode == 7'b0100011);
+    assign dmem_req_valid  = ex_valid && (ex_is_load || ex_is_store) && !cmd_pending;
     assign dmem_req_addr   = alu_sum;
-    assign dmem_req_wen    = ex_valid && is_store;
+    assign dmem_req_wen    = ex_valid && ex_is_store;
     assign dmem_req_wdata  = ex_rs2_val;
     assign dmem_req_size   = ex_funct3[1:0];
 

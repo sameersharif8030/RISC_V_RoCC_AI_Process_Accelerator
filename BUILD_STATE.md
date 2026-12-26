@@ -2,8 +2,8 @@
 ## Run info
 - Start time: 2026-12-25 (Phase 0)
 - Host: Arch Linux, 7 GB RAM
-- Current phase/step: Phase 5 DONE (rv32im_core.sv lint clean, tb_rv32im_core.cpp PASS); starting Phase 6 (top-level integration: core + accelerator + shared memory, firmware driver, cycle counter).
-- Last commit hash: 652c032
+- Current phase/step: Phase 6 DONE (top-level integration: core + accelerator + shared memory, all lint clean, tb_top.cpp PASS mem[0]=42); starting Phase 7 (firmware/driver, cycle-counter speedup measurement).
+- Last commit hash: 52667c1
 - Git state: clean working tree
 
 ## Environment (tool -> found / version / path / MISSING)
@@ -50,10 +50,10 @@ phase | status | commit | tag
 0 | PASS | 12c1d48 | phase-0-pass
 1 | PASS | c788e2c | phase-1-pass
 2 | PASS | e1cf4b9 | phase-2-pass
-3 | IN-PROGRESS | 193e908 | (retag pending - see step log)
-4 | TODO | - | -
-5 | TODO | - | -
-6 | TODO | - | -
+3 | PASS | - | phase-3-pass
+4 | PASS | 652c032 | phase-4-pass
+5 | PASS | 52667c1 | phase-5-pass
+6 | PASS | - | phase-6-pass
 7 | TODO | - | -
 8 | TODO | - | -
 9 | TODO | - | -

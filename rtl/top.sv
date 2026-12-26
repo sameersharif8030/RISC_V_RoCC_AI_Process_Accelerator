@@ -1,0 +1,240 @@
+// top.sv — Integrated RoCC AI coprocessor system.
+//
+// Connects:
+//   rv32im_core (host)  <-> unified memory  <-> top_accelerator
+//
+// Memory map (byte addresses, word-aligned):
+//   0x0000 - 0x07FF  : program (imem, driven by testbench)
+//   0x0800 - 0x0FFF  : data / scratchpad backing store
+//
+// The host core issues RoCC custom-0 (opcode 0x0B) commands to the
+// accelerator via rocc_cmd_*/rocc_resp_* ports. The accelerator DMA reads
+// input/weight words from memory through its mem_* port.
+//
+// Synchronous active-high reset. Single clock.
+module top #(
+    parameter int XLEN      = 32,
+    parameter int ARRAY_N   = 4,
+    parameter int DATA_W    = 8,
+    parameter int ACC_W     = 32,
+    parameter int SPAD_DEPTH= 1024,
+    parameter int MEM_WORDS = 4096   // word-addressable depth
+) (
+    input  logic clk,
+    input  logic reset,
+
+    // ---------------- Instruction memory (testbench drives) ----------------
+    output logic [XLEN-1:0] imem_addr,
+    input  logic [XLEN-1:0] imem_rdata,
+
+    // ---------------- Core dmem port observability ----------------
+    output logic                   top_dmem_req_valid,
+    output logic                   top_dmem_req_ready,
+    output logic [XLEN-1:0]        top_dmem_req_addr,
+    output logic                   top_dmem_req_wen,
+    output logic [XLEN-1:0]        top_dmem_req_wdata,
+    output logic                   top_dmem_resp_valid,
+    output logic [XLEN-1:0]        top_dmem_resp_rdata,
+
+    // ---------------- Accelerator DMA port observability ----------------
+    output logic                   top_dma_req_valid,
+    output logic                   top_dma_req_ready,
+    output logic [31:0]            top_dma_req_addr,
+    output logic                   top_dma_req_wen,
+    output logic [31:0]            top_dma_req_wdata,
+    output logic                   top_dma_resp_valid,
+    output logic [31:0]            top_dma_resp_rdata,
+
+    // ---------------- Core pc observability ----------------
+    output logic [XLEN-1:0]        top_pc,
+
+    // ---------------- Core pipeline observability ----------------
+    output logic [XLEN-1:0]        top_ex_alu_out,
+    output logic [4:0]             top_ex_rd,
+    output logic                   top_ex_valid,
+    output logic [4:0]             top_ex_rs1,
+    output logic [4:0]             top_ex_rs2,
+    output logic [XLEN-1:0]        top_ex_rs1_val,
+    output logic [XLEN-1:0]        top_ex_rs2_val,
+    output logic [XLEN-1:0]        top_alu_a,
+    output logic [XLEN-1:0]        top_alu_b,
+    output logic [XLEN-1:0]        top_alu_sum,
+    output logic                   top_mem_rd_we,
+    output logic [4:0]             top_mem_rd_addr,
+    output logic [XLEN-1:0]        top_mem_rd_val,
+    output logic [6:0]             top_ex_opcode,
+    output logic [31:0]            top_id_instr,
+    output logic [31:0]            top_ex_instr,
+    output logic [XLEN-1:0]        top_mem0
+);
+
+    localparam int MEM_ADDR_W = $clog2(MEM_WORDS);
+
+    // ---------------- Core <-> memory ----------------
+    logic [XLEN-1:0] dmem_req_addr;
+    logic            dmem_req_wen;
+    logic [XLEN-1:0] dmem_req_wdata;
+    logic [1:0]      dmem_req_size;
+    logic            dmem_req_valid;
+    logic            dmem_req_ready;
+    logic            dmem_resp_valid;
+    logic [XLEN-1:0] dmem_resp_rdata;
+
+    // ---------------- Accelerator <-> memory (DMA) ----------------
+    logic            dma_req_valid;
+    logic            dma_req_ready;
+    logic [31:0]     dma_req_addr;
+    logic            dma_req_wen;
+    logic [31:0]     dma_req_wdata;
+    logic            dma_resp_valid;
+    logic [31:0]     dma_resp_rdata;
+
+    // ---------------- RoCC (core <-> accelerator) ----------------
+    logic                   rocc_cmd_valid;
+    logic                   rocc_cmd_ready;
+    logic [6:0]             rocc_cmd_funct7;
+    logic [2:0]             rocc_cmd_funct3;
+    logic [XLEN-1:0]        rocc_cmd_rs1;
+    logic [XLEN-1:0]        rocc_cmd_rs2;
+    logic [4:0]             rocc_cmd_rd;
+    logic                   rocc_resp_valid;
+    logic                   rocc_resp_ready;
+    logic [4:0]             rocc_resp_rd;
+    logic [XLEN-1:0]        rocc_resp_data;
+
+    // ---------------- Unified memory (data only; imem driven externally) ----------------
+    logic [XLEN-1:0] mem [0:MEM_WORDS-1];
+
+    // Dmem: 1-cycle load/store.
+    logic dmem_pending;
+    logic [MEM_ADDR_W+1:2] dmem_addr_reg;
+    logic [2:0]            dmem_size_reg;
+    always_ff @(posedge clk) begin
+        if (reset) begin
+            dmem_pending    <= 1'b0;
+            dmem_resp_valid <= 1'b0;
+            dmem_resp_rdata <= '0;
+        end else begin
+            if (dmem_pending) begin
+                dmem_resp_valid <= 1'b1;
+                unique case (dmem_size_reg)
+                    3'd0: dmem_resp_rdata <= {{24{mem[dmem_addr_reg][7]}},  mem[dmem_addr_reg][7:0]};
+                    3'd1: dmem_resp_rdata <= {{16{mem[dmem_addr_reg][15]}}, mem[dmem_addr_reg][15:0]};
+                    3'd2: dmem_resp_rdata <= mem[dmem_addr_reg];
+                    3'd4: dmem_resp_rdata <= {24'b0, mem[dmem_addr_reg][7:0]};
+                    3'd5: dmem_resp_rdata <= {16'b0, mem[dmem_addr_reg][15:0]};
+                    default: dmem_resp_rdata <= mem[dmem_addr_reg];
+                endcase
+                dmem_pending <= 1'b0;
+            end else begin
+                dmem_resp_valid <= 1'b0;
+            end
+            if (dmem_req_valid && !dmem_pending) begin
+                dmem_pending <= 1'b1;
+                dmem_addr_reg <= dmem_req_addr[MEM_ADDR_W+1:2];
+                dmem_size_reg <= {1'b0, dmem_req_size};
+                if (dmem_req_wen)
+                    mem[dmem_req_addr[MEM_ADDR_W+1:2]] <= dmem_req_wdata;
+            end
+        end
+    end
+    assign dmem_req_ready = !dmem_pending;
+
+    // Accelerator DMA mem port: read-only from host memory, 1-cycle response.
+    logic dma_pending;
+    logic [MEM_ADDR_W+1:2] dma_addr_reg;
+    always_ff @(posedge clk) begin
+        if (reset) begin
+            dma_pending     <= 1'b0;
+            dma_resp_valid  <= 1'b0;
+            dma_resp_rdata  <= '0;
+        end else begin
+            if (dma_pending) begin
+                dma_resp_valid <= 1'b1;
+                dma_resp_rdata <= mem[dma_addr_reg];
+                dma_pending <= 1'b0;
+            end else begin
+                dma_resp_valid <= 1'b0;
+            end
+            if (dma_req_valid && !dma_pending && !dma_req_wen) begin
+                dma_pending <= 1'b1;
+                dma_addr_reg <= dma_req_addr[MEM_ADDR_W+1:2];
+            end
+        end
+    end
+    assign dma_req_ready = !dma_pending && !dmem_pending;
+
+    // imem always ready (combinational)
+    logic imem_ready_int;
+    assign imem_ready_int = 1'b1;
+
+    // ---------------- Host core ----------------
+    logic [XLEN-1:0] core_pc;
+    rv32im_core #(.XLEN(XLEN)) core_inst (
+        .clk(clk), .reset(reset),
+        .imem_addr(imem_addr), .imem_rdata(imem_rdata), .imem_ready(imem_ready_int),
+        .dmem_req_valid(dmem_req_valid), .dmem_req_ready(dmem_req_ready),
+        .dmem_req_addr(dmem_req_addr), .dmem_req_wen(dmem_req_wen),
+        .dmem_req_wdata(dmem_req_wdata), .dmem_req_size(dmem_req_size),
+        .dmem_resp_valid(dmem_resp_valid), .dmem_resp_rdata(dmem_resp_rdata),
+        .rocc_cmd_valid(rocc_cmd_valid), .rocc_cmd_ready(rocc_cmd_ready),
+        .rocc_cmd_funct7(rocc_cmd_funct7), .rocc_cmd_funct3(rocc_cmd_funct3),
+        .rocc_cmd_rs1(rocc_cmd_rs1), .rocc_cmd_rs2(rocc_cmd_rs2),
+        .rocc_cmd_rd(rocc_cmd_rd),
+        .rocc_resp_valid(rocc_resp_valid), .rocc_resp_ready(rocc_resp_ready),
+        .rocc_resp_rd(rocc_resp_rd), .rocc_resp_data(rocc_resp_data),
+        .pc(core_pc),
+        .top_ex_alu_out(top_ex_alu_out), .top_ex_rd(top_ex_rd),
+        .top_ex_valid(top_ex_valid), .top_mem_rd_we(top_mem_rd_we),
+        .top_mem_rd_addr(top_mem_rd_addr), .top_mem_rd_val(top_mem_rd_val),
+        .top_ex_opcode(top_ex_opcode), .top_id_instr(top_id_instr),
+        .top_ex_instr(top_ex_instr),
+        .top_ex_rs1(top_ex_rs1), .top_ex_rs2(top_ex_rs2),
+        .top_ex_rs1_val(top_ex_rs1_val), .top_ex_rs2_val(top_ex_rs2_val),
+        .top_alu_a(top_alu_a), .top_alu_b(top_alu_b), .top_alu_sum(top_alu_sum)
+    );
+    assign top_pc = core_pc;
+
+    // expose core dmem port for testbench observability
+    assign top_dmem_req_valid = dmem_req_valid;
+    assign top_dmem_req_ready = dmem_req_ready;
+    assign top_dmem_req_addr  = dmem_req_addr;
+    assign top_dmem_req_wen   = dmem_req_wen;
+    assign top_dmem_req_wdata = dmem_req_wdata;
+    assign top_dmem_resp_valid = dmem_resp_valid;
+    assign top_dmem_resp_rdata = dmem_resp_rdata;
+
+    // expose accelerator dma port for testbench observability
+    assign top_dma_req_valid  = dma_req_valid;
+    assign top_dma_req_ready  = dma_req_ready;
+    assign top_dma_req_addr   = dma_req_addr;
+    assign top_dma_req_wen    = dma_req_wen;
+    assign top_dma_req_wdata  = dma_req_wdata;
+    assign top_dma_resp_valid = dma_resp_valid;
+    assign top_dma_resp_rdata = dma_resp_rdata;
+
+    // ---------------- Accelerator ----------------
+    top_accelerator #(.ARRAY_N(ARRAY_N), .DATA_W(DATA_W), .ACC_W(ACC_W),
+                      .SPAD_DEPTH(SPAD_DEPTH), .XLEN(XLEN)) accel_inst (
+        .clk(clk), .reset(reset),
+        .cmd_valid(rocc_cmd_valid), .cmd_ready(rocc_cmd_ready),
+        .cmd_opcode(7'h0B),             // RoCC custom-0 opcode
+        .cmd_funct7(rocc_cmd_funct7),   // funct7 carries the command id
+        .cmd_funct3(rocc_cmd_funct3),
+        .cmd_rs1(rocc_cmd_rs1), .cmd_rs2(rocc_cmd_rs2), .cmd_rd(rocc_cmd_rd),
+        .resp_valid(rocc_resp_valid), .resp_ready(rocc_resp_ready),
+        .resp_rd(rocc_resp_rd), .resp_data(rocc_resp_data),
+        .mem_req_valid(dma_req_valid), .mem_req_ready(dma_req_ready),
+        .mem_req_addr(dma_req_addr), .mem_req_wen(dma_req_wen),
+        .mem_req_wdata(dma_req_wdata),
+        .mem_resp_valid(dma_resp_valid), .mem_resp_rdata(dma_resp_rdata)
+    );
+
+    // consume unused upper address bits
+    logic _unused;
+    assign _unused = ^{imem_addr[31:MEM_ADDR_W+2], imem_addr[1:0],
+                       core_pc};
+
+    // expose mem[0] for testbench verification
+    assign top_mem0 = mem[0];
+endmodule
