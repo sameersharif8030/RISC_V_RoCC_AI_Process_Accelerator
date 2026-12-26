@@ -2,8 +2,8 @@
 ## Run info
 - Start time: 2026-12-25 (Phase 0)
 - Host: Arch Linux, 7 GB RAM
-- Current phase/step: Phase 3 DONE (tagged phase-3-pass); starting Phase 4 (train numpy MLP, quantize, export weights/images).
-- Last commit hash: 6f137ad
+- Current phase/step: Phase 5 DONE (rv32im_core.sv lint clean, tb_rv32im_core.cpp PASS); starting Phase 6 (top-level integration: core + accelerator + shared memory, firmware driver, cycle counter).
+- Last commit hash: 652c032
 - Git state: clean working tree
 
 ## Environment (tool -> found / version / path / MISSING)
