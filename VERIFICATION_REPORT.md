@@ -19,7 +19,7 @@ expected values. 0-latency and random-latency runs identical.
 
 ## Accelerator (top_accelerator)
 
-- TB seed 424242 SPAD_DEPTH=4096: **tests=171065 errors=0 random_sequences=2100 ALL PASS**
+- TB seed 424242 SPAD_DEPTH=4096: **tests=171080 errors=0 random_sequences=2100 ALL PASS**
 - Seeds 1 / 12345 / 999983: ALL PASS
 - SPAD_DEPTH=512 sweep: tests=172124 errors=0 ALL PASS
 - Mutations: **6/6 detected** (shift-slot cfg[5]->cfg[6], bias-skip, opcode-any,

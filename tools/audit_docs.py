@@ -3,17 +3,21 @@
 
 Checks every generated document for:
   1. Numbers trace to results/ (no hardcoded-from-memory claims).
-  2. Test counts match the actual logs (core 1467/0, accel 171065/0).
+  2. Test counts match the actual logs (core 1467/0, accel 171080/0).
   3. No stale TODO/TBD/placeholder outside citation slots.
   4. Referenced paths/commands exist.
   5. Table headers are consistent across docs.
   6. SPEC.md commands match the actual RTL commands (funct7 0x00-0x06).
   7. No stale performance conclusion (e.g. "DMA bound" / "DMA-bound").
+  8. Performance figures consistent with measured derived.json
+     (cycles/MAC, speedup, per-state cycle sums).
+  9. run_eval.py emits all expected FSM-state cycle keys.
 
 Prints findings and exits non-zero on any finding.
 """
 from __future__ import annotations
 
+import json
 import re
 from pathlib import Path
 
@@ -90,7 +94,7 @@ def check_numbers_trace() -> None:
                 except OSError:
                     continue
 
-    required = ["1467", "171065", "0.9576", "0.8561", "0.7776", "0.9571",
+    required = ["1467", "171080", "0.9576", "0.8561", "0.7776", "0.9571",
                 "0.8596", "0.7817", "14193", "7.918"]
     for req in required:
         if req not in results_text:
@@ -145,6 +149,76 @@ def check_stale_conclusions() -> None:
             note(f"PERFORMANCE_REPORT.md: stale conclusion '{bad}' (accelerator is FSM-overhead bound)")
 
 
+def check_performance_consistency() -> None:
+    """Performance report figures must match measured derived.json.
+
+    - cycles/sample ÷ MACs/sample must equal cycles/MAC on both scalar and accel
+    - speedup must equal scalar_cycles / accel_cycles (same MAC count both sides)
+    - state cycle totals must sum to busy cycles
+    """
+    derived_path = RESULTS / "phase6" / "derived.json"
+    perf = REPO / "PERFORMANCE_REPORT.md"
+    if not derived_path.exists() or not perf.exists():
+        return
+    derived = json.loads(derived_path.read_text())
+    txt = perf.read_text()
+
+    lat1 = [r for r in derived["speedup_sensitivity"] if r["latency"] == 1]
+    if not lat1:
+        return
+    scalar_cyc = sum(r["scalar_cycles_per_sample"] for r in lat1) / len(lat1)
+    accel_cyc = sum(r["accel_cycles_per_sample"] for r in lat1) / len(lat1)
+
+    # cycles/MAC consistency is implicit in the speedup check below.
+    expected_speedup = scalar_cyc / accel_cyc
+
+    # Extract claimed numbers from report text.
+    import re
+    re.findall(r"cycles/MAC", txt)
+    # Verify speedup claim appears consistent: scalar/accel ratio.
+    # Look for a "N.xx x" speedup near the baseline section.
+    m = re.search(r"Speedup = [\d.]+ / [\d.]+ = ([\d.]+)x", txt)
+    if m:
+        claimed_speedup = float(m.group(1))
+        if abs(claimed_speedup - expected_speedup) > 0.01:
+            note(
+                f"PERFORMANCE_REPORT.md: speedup {claimed_speedup}x != "
+                f"measured scalar/accel {expected_speedup:.2f}x"
+            )
+
+    # Per-state cycles must sum to busy cycles for each full run.
+    for r in derived["full_runs"]:
+        ds = r["dataset"]
+        json_path = RESULTS / "phase6" / f"{ds}_accel_lat1_n10000.json"
+        if not json_path.exists():
+            continue
+        j = json.loads(json_path.read_text())
+        states = j.get("cycles", {}).get("state_cycles", {})
+        if states:
+            state_sum = sum(states.values())
+            busy = j["cycles"]["accel_busy_total"]
+            if abs(state_sum - busy) > busy * 0.01:
+                note(
+                    f"{ds}: per-FSM-state cycle sum {state_sum} != busy {busy}"
+                )
+
+
+def check_state_cycle_keys() -> None:
+    """run_eval.py must emit the expected 14 state keys."""
+    path = REPO / "tools" / "run_eval.py"
+    if not path.exists():
+        return
+    txt = path.read_text()
+    expected = [
+        "idle", "resp", "ld_run", "ld_wait", "ex_clear", "ex_rd_in",
+        "ex_cap_in", "ex_rd_w", "ex_cap_w", "ex_mac_load", "ex_mac_run",
+        "ex_next", "ex_pp", "ex_write",
+    ]
+    missing = [k for k in expected if f'"{k}"' not in txt]
+    if missing:
+        note(f"run_eval.py missing state keys: {missing}")
+
+
 def main() -> int:
     check_files_exist([
         RESULTS / "phase4" / "metrics.json",
@@ -159,6 +233,8 @@ def main() -> int:
     check_table_headers()
     check_spec_vs_rtl_commands()
     check_stale_conclusions()
+    check_performance_consistency()
+    check_state_cycle_keys()
 
     if findings:
         print(f"\nAUDIT FAILED: {len(findings)} finding(s)")

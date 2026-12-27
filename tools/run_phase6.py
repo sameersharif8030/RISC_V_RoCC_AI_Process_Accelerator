@@ -77,7 +77,7 @@ def run_job(job: dict) -> tuple[str, int, str]:
         "--raw", job["raw"],
     ]
     r = subprocess.run(
-        cmd, check=False, cwd=REPO, capture_output=True, text=True, timeout=1800
+        cmd, check=False, cwd=REPO, capture_output=True, text=True, timeout=3600
     )
     return job["name"], r.returncode, (r.stdout + r.stderr).strip()
 

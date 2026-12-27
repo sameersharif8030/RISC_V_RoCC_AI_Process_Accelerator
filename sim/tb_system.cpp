@@ -347,18 +347,28 @@ int main(int argc, char **argv) {
         dut->reset = 0;
         BatchResult br = run_batch(args.max_cycles);
 
-        uint32_t hdr[12];
-        for (uint32_t w = 0; w < 12; w++) {
+        uint32_t hdr[32];
+        for (uint32_t w = 0; w < 32; w++) {
             hdr[w] = mem_read_word((FW_OUTPUT_BASE >> 2) + w);
         }
-        uint32_t fw_delta_lo = hdr[2];
-        uint32_t fw_delta_hi = hdr[3];
+        unsigned int hdr_ui[32];
+        for (uint32_t w = 0; w < 32; w++) {
+            hdr_ui[w] = (unsigned int)hdr[w];
+        }
+        uint32_t fw_delta_lo = hdr_ui[2];
+        uint32_t fw_delta_hi = hdr_ui[3];
         uint64_t fw_delta = ((uint64_t)fw_delta_hi << 32) | fw_delta_lo;
+        // hdr[4..10] = aggregate perf counters; hdr[11..31] = per-FSM-state
+        // cycle counters (ROCC_PERF_STATE_IDLE..ROCC_PERF_STATE_WRITE).
         fprintf(fo, "BATCH %u cycles %llu magic %d status %u fw_delta %llu "
-                    "perf %u %u %u %u %u %u %u\n",
+                    "perf %u %u %u %u %u %u %u %u %u %u %u %u %u %u %u %u %u %u %u %u %u %u %u %u %u %u %u %u\n",
                 b, (unsigned long long)br.cycles, (int)br.magic_seen,
-                hdr[1], (unsigned long long)fw_delta,
-                hdr[4], hdr[5], hdr[6], hdr[7], hdr[8], hdr[9], hdr[10]);
+                hdr_ui[1], (unsigned long long)fw_delta,
+                hdr_ui[4], hdr_ui[5], hdr_ui[6], hdr_ui[7], hdr_ui[8], hdr_ui[9], hdr_ui[10],
+                hdr_ui[11], hdr_ui[12], hdr_ui[13], hdr_ui[14], hdr_ui[15],
+                hdr_ui[16], hdr_ui[17], hdr_ui[18], hdr_ui[19], hdr_ui[20], hdr_ui[21],
+                hdr_ui[22], hdr_ui[23], hdr_ui[24], hdr_ui[25], hdr_ui[26], hdr_ui[27],
+                hdr_ui[28], hdr_ui[29], hdr_ui[30], hdr_ui[31]);
         if (br.magic_seen && hdr[0] == FW_MAGIC_VAL) {
             for (uint32_t i = 0; i < nimg; i++) {
                 uint32_t base_word = (FW_OUTPUT_BASE + 0x100u +

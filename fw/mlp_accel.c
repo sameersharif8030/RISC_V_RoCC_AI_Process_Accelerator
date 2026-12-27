@@ -149,6 +149,10 @@ int main(void) {
     uint32_t p_cmds = rocc_perf_rd(ROCC_PERF_COMMANDS);
     uint32_t p_words = rocc_perf_rd(ROCC_PERF_DMA_WORDS);
     uint32_t p_error = rocc_perf_rd(ROCC_PERF_ERROR);
+    uint32_t p_state[ROCC_PERF_STATE_COUNT];
+    for (uint32_t s = 0; s < ROCC_PERF_STATE_COUNT; s++) {
+        p_state[s] = rocc_perf_rd((uint32_t)s);
+    }
     uint64_t t1 = rocc_rd_mcycle();
     uint64_t delta = t1 - t0;
 
@@ -161,6 +165,9 @@ int main(void) {
     out_wr(FW_OUT_PERF_CMDS, p_cmds);
     out_wr(FW_OUT_PERF_WORDS, p_words);
     out_wr(FW_OUT_PERF_ERROR, p_error);
+    for (uint32_t s = 0; s < ROCC_PERF_STATE_COUNT; s++) {
+        out_wr(FW_OUT_PERF_STATE0 + s * 4u, p_state[s]);
+    }
     fw_exit((uint32_t)status);
     return status;
 }

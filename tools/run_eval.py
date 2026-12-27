@@ -66,13 +66,14 @@ def parse_tb_output(path: Path, nimages: int) -> dict:
         if not toks:
             continue
         if toks[0] == "BATCH":
-            # BATCH b cycles X magic M status S fw_delta D perf p0..p6
+            # BATCH b cycles X magic M status S fw_delta D perf p0..p26
+            # p0..p6 aggregate counters, p7..p26 per-FSM-state cycle counters.
             b = int(toks[1])
             cyc = int(toks[3])
             magic = int(toks[5])
             status = int(toks[7])
             fw_delta = int(toks[9])
-            perf = [int(x) for x in toks[11:18]]
+            perf = [int(x) for x in toks[11:39]]
             batches.append(
                 {
                     "batch": b,
@@ -87,6 +88,7 @@ def parse_tb_output(path: Path, nimages: int) -> dict:
                     "perf_cmds": perf[4],
                     "perf_words": perf[5],
                     "perf_error": perf[6],
+                    "perf_state": perf[7:28],
                 }
             )
         elif toks[0] == "ERROR":
@@ -258,6 +260,18 @@ def main() -> int:
             "perf_error",
         )
     }
+    # Per-FSM-state cycle totals across all batches.
+    state_names = [
+        "idle", "resp", "ld_run", "ld_wait", "ex_clear", "ex_rd_in",
+        "ex_cap_in", "ex_rd_w", "ex_cap_w", "ex_mac_load", "ex_mac_run",
+        "ex_next", "ex_pp", "ex_write",
+    ]
+    state_totals = {}
+    for sname in state_names:
+        # state index = position in state_names; perf_state is offset 0..20
+        # where 0..6 aggregate, 7..20 state counters.
+        idx = state_names.index(sname) + 7
+        state_totals[sname] = sum(b["perf_state"][idx - 7] for b in batches)
     result = {
         "dataset": args.dataset,
         "mode": args.mode,
@@ -294,6 +308,8 @@ def main() -> int:
             "dma_words_total": sums["perf_words"],
             "dma_words_per_batch": sums["perf_words"] / len(batches),
             "dma_words_per_sample": sums["perf_words"] / n,
+            "state_cycles": {s: state_totals[s] for s in state_names},
+            "state_cycles_per_sample": {s: state_totals[s] / n for s in state_names},
         },
         "macs_per_image": MAC_PER_IMAGE,
         "macs_per_cycle_end_to_end": MAC_PER_IMAGE / (sum_fw / n),

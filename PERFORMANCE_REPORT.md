@@ -40,20 +40,32 @@ resident weights save ~2382 DMA words/sample.
 ## Conclusion
 
 Per-sample breakdown (latency 1, resident weights): total ≈ 14193
-cycles/sample, of which DMA ≈ 2982 (22%), MAC ≈ 796 (6%), and
-FSM/control/other ≈ 9649 (72%). The accelerator is **FSM-overhead bound** rather
+cycles/sample, of which DMA ≈ 2982 (21%), MAC-state ≈ 796 (6%), and
+FSM/control/other ≈ 9649 (68%). The accelerator is **FSM-overhead bound** rather
 than memory bound: every output group of 4 columns pays fixed per-tile overhead
 (LD_IN → CAP_IN → LD_W ×4 → CAP_W → MAC_LOAD → MAC_RUN → NEXT → PP ×4 → WRITE)
 plus per-command handshake latency, so the 4-lane MAC array is starved by
 control rather than by memory bandwidth. Zero stall cycles confirms memory is
-not the bottleneck. MACs/cycle end-to-end ≈ 0.895. Speedup degrades gracefully
-with memory latency (7.92x @lat1 → 6.57x @lat50) because DMA waits grow with
-latency while FSM overhead is fixed.
+not the bottleneck. MACs/cycle end-to-end ≈ 0.895. Speedup
+degrades gracefully with memory latency (7.92x @lat1 → 6.57x @lat50) because
+DMA waits grow with latency while FSM overhead is fixed.
+
+See `results/phase6/mnist_accel_lat1_n10000.json` (and fmnist/kmnist) for the
+per-FSM-state cycle breakdown (`cycles.state_cycles_per_sample`).
 
 ## Baseline cycles/MAC
 
-A scalar RV32IM reference implementation of the same 784→16→10 MLP takes
-≈112390 cycles/sample at latency 1, i.e. ≈14.23 cycles/MAC (12704 MACs/sample).
-The accelerator does 796 MACs/sample in 796 MAC cycles but ≈14193 total
-cycles/sample, so its effective cycles/MAC ≈ 1.12 — a ~12.7x improvement over
-scalar — limited by FSM/control overhead, not by the MAC array itself.
+Both scalar and accelerator execute the same 12,704 MACs/sample
+(784×16 + 16×10). Measured from results/phase6/derived.json at latency 1:
+
+- Scalar RV32IM reference: 112390 cycles/sample ÷ 12,704 MACs =
+  8.85 cycles/MAC.
+- Accelerator: 14193 cycles/sample ÷ 12,704 MACs =
+  1.12 cycles/MAC.
+- Speedup = 112390 / 14193 = 7.92x, identical to
+  the cycles/MAC ratio because the MAC count is the same on both sides.
+
+The accelerator's 1.12 cycles/MAC is limited by FSM/control overhead (9649
+other cycles/sample), not by the MAC array itself, which sustains ~16 MACs/cycle
+in its MAC_RUN state.
+

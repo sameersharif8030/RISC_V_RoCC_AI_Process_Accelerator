@@ -113,6 +113,8 @@ module top_accelerator #(
     logic error_flag;
     logic [31:0] total_busy_cycles, dma_cycles, mac_cycles;
     logic [31:0] stall_cycles, commands_retired, dma_words_moved;
+    // Per-FSM-state cycle counters (index 0..13, see state_idx()).
+    logic [31:0] state_cycles [0:13];
 
     function automatic logic [31:0] sat_inc(input logic [31:0] v);
         sat_inc = (v == 32'hFFFF_FFFF) ? v : (v + 32'd1);
@@ -132,6 +134,27 @@ module top_accelerator #(
         ST_EX_PP, ST_EX_WRITE
     } state_t;
     state_t state;
+
+    // FSM state -> counter index map (must come after state_t typedef).
+    function automatic logic [3:0] state_idx(input state_t s);
+        unique case (s)
+            ST_IDLE:       state_idx = 4'd0;
+            ST_RESP:       state_idx = 4'd1;
+            ST_LD_RUN:     state_idx = 4'd2;
+            ST_LD_WAIT:    state_idx = 4'd3;
+            ST_EX_CLEAR:   state_idx = 4'd4;
+            ST_EX_RD_IN:   state_idx = 4'd5;
+            ST_EX_CAP_IN:  state_idx = 4'd6;
+            ST_EX_RD_W:    state_idx = 4'd7;
+            ST_EX_CAP_W:   state_idx = 4'd8;
+            ST_EX_MAC_LOAD:state_idx = 4'd9;
+            ST_EX_MAC_RUN: state_idx = 4'd10;
+            ST_EX_NEXT:    state_idx = 4'd11;
+            ST_EX_PP:      state_idx = 4'd12;
+            ST_EX_WRITE:   state_idx = 4'd13;
+            default:       state_idx = 4'd0;
+        endcase
+    endfunction
 
     // ---------------- Captured command / state ----------------
     logic [4:0]       cmd_rd_r;
@@ -216,7 +239,8 @@ module top_accelerator #(
                 cmd_range_ok = (cmd_rs1 < MAX_COLS);
             end
             CMD_PERF_RD: begin
-                cmd_range_ok = (cmd_rs1 <= 32'd6);
+                // Selectors 0-6 aggregate counters; 7-20 per-FSM-state counters.
+                cmd_range_ok = (cmd_rs1 <= 32'd20);
             end
             default: cmd_range_ok = 1'b0;
         endcase
@@ -416,8 +440,11 @@ module top_accelerator #(
             stall_cycles      <= 32'd0;
             commands_retired  <= 32'd0;
             dma_words_moved   <= 32'd0;
+            for (int si = 0; si < 14; si++)
+                state_cycles[si] <= 32'd0;
         end else begin
             // Performance counters (hardware, independent of host mcycle)
+            state_cycles[state_idx(state)] <= sat_inc(state_cycles[state_idx(state)]);
             if (state != ST_IDLE)
                 total_busy_cycles <= sat_inc(total_busy_cycles);
             if (state == ST_LD_RUN || state == ST_LD_WAIT)
@@ -430,6 +457,10 @@ module top_accelerator #(
                 commands_retired <= sat_inc(commands_retired);
             if (state == ST_LD_WAIT && mem_resp_valid)
                 dma_words_moved <= sat_inc(dma_words_moved);
+
+            // Per-state cycle accounting (busy states only).
+            if (state != ST_IDLE)
+                state_cycles[state_idx(state)] <= sat_inc(state_cycles[state_idx(state)]);
 
             unique case (state)
                 ST_IDLE: begin
@@ -452,14 +483,28 @@ module top_accelerator #(
                                 state <= ST_RESP;
                             end
                             CMD_PERF_RD: begin
-                                unique case (cmd_rs1[2:0])
-                                    3'd0: resp_data_reg <= total_busy_cycles;
-                                    3'd1: resp_data_reg <= dma_cycles;
-                                    3'd2: resp_data_reg <= mac_cycles;
-                                    3'd3: resp_data_reg <= stall_cycles;
-                                    3'd4: resp_data_reg <= commands_retired;
-                                    3'd5: resp_data_reg <= dma_words_moved;
-                                    3'd6: resp_data_reg <= {31'd0, error_flag};
+                                unique case (cmd_rs1[4:0])
+                                    5'd0: resp_data_reg <= total_busy_cycles;
+                                    5'd1: resp_data_reg <= dma_cycles;
+                                    5'd2: resp_data_reg <= mac_cycles;
+                                    5'd3: resp_data_reg <= stall_cycles;
+                                    5'd4: resp_data_reg <= commands_retired;
+                                    5'd5: resp_data_reg <= dma_words_moved;
+                                    5'd6: resp_data_reg <= {31'd0, error_flag};
+                                    5'd7:  resp_data_reg <= state_cycles[ 0];  // ST_IDLE
+                                    5'd8:  resp_data_reg <= state_cycles[ 1];  // ST_RESP
+                                    5'd9:  resp_data_reg <= state_cycles[ 2];  // ST_LD_RUN
+                                    5'd10: resp_data_reg <= state_cycles[ 3];  // ST_LD_WAIT
+                                    5'd11: resp_data_reg <= state_cycles[ 4];  // ST_EX_CLEAR
+                                    5'd12: resp_data_reg <= state_cycles[ 5];  // ST_EX_RD_IN
+                                    5'd13: resp_data_reg <= state_cycles[ 6];  // ST_EX_CAP_IN
+                                    5'd14: resp_data_reg <= state_cycles[ 7];  // ST_EX_RD_W
+                                    5'd15: resp_data_reg <= state_cycles[ 8];  // ST_EX_CAP_W
+                                    5'd16: resp_data_reg <= state_cycles[ 9];  // ST_EX_MAC_LOAD
+                                    5'd17: resp_data_reg <= state_cycles[10];  // ST_EX_MAC_RUN
+                                    5'd18: resp_data_reg <= state_cycles[11];  // ST_EX_NEXT
+                                    5'd19: resp_data_reg <= state_cycles[12];  // ST_EX_PP
+                                    5'd20: resp_data_reg <= state_cycles[13];  // ST_EX_WRITE
                                     default: resp_data_reg <= 32'd0;
                                 endcase
                                 state <= ST_RESP;

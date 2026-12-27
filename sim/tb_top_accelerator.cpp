@@ -550,6 +550,18 @@ int main(int argc, char **argv) {
     CHECK(issue_cmd(0x0B, 0x06, 0b110, 5, 0, 11, pwords), "perf5");
     CHECK(pbusy > 0 && pdma > 0 && pmac > 0 && pstall > 0 && pcmds > 0 && pwords > 0,
           "perf counters nonzero");
+
+    // Verify per-FSM-state cycle counters are readable (selectors 7..20).
+    uint32_t pstate[21];
+    uint32_t state_sum = 0;
+    for (uint32_t s = 7u; s <= 20u; s++) {
+        CHECK(issue_cmd(0x0B, 0x06, 0b110, s, 0, 11, pstate[s]), "perf state");
+        state_sum += pstate[s];
+    }
+    // Idle is a non-busy state; exclude it from the busy comparison.
+    uint32_t busy_sum = state_sum - pstate[7u];
+    CHECK(busy_sum >= pbusy && busy_sum > 0,
+          "state cycles cover busy cycles (read later, so >=)");
     printf("  perf: busy=%u dma=%u mac=%u stall=%u cmds=%u words=%u\n",
            pbusy, pdma, pmac, pstall, pcmds, pwords);
     mem_latency = 1; mem_backpressure = 0;
@@ -652,8 +664,8 @@ int main(int argc, char **argv) {
         CHECK(issue_reject(0x0B, 0x05, 0b011, 16, 0) == 0, "bias col>=16 reject");
         // invalid CFG index
         CHECK(issue_reject(0x0B, 0x00, 0b011, 16, 0) == 0, "cfg idx>=16 reject");
-        // invalid PERF selector
-        CHECK(issue_reject(0x0B, 0x06, 0b110, 7, 0) == 0, "perf sel>=7 reject");
+        // invalid PERF selector (0-6 aggregate, 7-20 state counters; 21+ invalid)
+        CHECK(issue_reject(0x0B, 0x06, 0b110, 21, 0) == 0, "perf sel>=21 reject");
         // invalid funct7
         CHECK(issue_reject(0x0B, 0x07, 0b011, 0, 0) == 0, "funct7>=7 reject");
         // CFG old-value return and reserved registers.

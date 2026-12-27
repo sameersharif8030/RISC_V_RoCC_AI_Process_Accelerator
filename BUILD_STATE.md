@@ -72,7 +72,7 @@ phase | status | commit | tag
 
 ### Phase 3 gate (real measured results)
 - verilator --lint-only -Wall rtl/top_accelerator.sv mac_pe.sv mac_array.sv post_process.sv scratchpad.sv: 0 warnings
-- sim/tb_top_accelerator.cpp seed 424242 SPAD_DEPTH=4096: SUMMARY tests=171065 errors=0 random_sequences=2100 ALL PASS
+- sim/tb_top_accelerator.cpp seed 424242 SPAD_DEPTH=4096: SUMMARY tests=171080 errors=0 random_sequences=2100 ALL PASS
 - sim/tb_top_accelerator.cpp seed 1 / 12345 / 999983 SPAD_DEPTH=4096: ALL PASS (tests=170611/166662/168363)
 - sim/tb_top_accelerator.cpp seed 424242 SPAD_DEPTH=512 (--GSPAD_DEPTH=512 + -DSPAD_DEPTH=512): SUMMARY tests=172124 errors=0 random_sequences=2100 ALL PASS
 - Coverage: --coverage-line --coverage-toggle build at obj_dir_accel_cov; results/phase3/coverage.dat + coverage.info + annotated coverage/
@@ -112,7 +112,7 @@ phase | status | commit | tag
 ### Phase 8 gate (real measured results, uncommitted)
 - Makefile rewritten: lint/test/sim/synth/fw/eval/report/clean/clean-clone targets
 - make lint: verilator -Wall 0 warnings all modules/top; g++ -Wall -Wextra -Werror TBs clean; ruff 0; shellcheck 0
-- make test: core 1467/1467; accel 171065/0 seeds 424242/1/12345/999983 + SPAD512
+- make test: core 1467/1467; accel 171080/0 seeds 424242/1/12345/999983 + SPAD512
 - make synth: 0 errors/0 latches all modules
 - make clean-clone: fresh .tmp/cc clone lint+test ALL PASS (no datasets required)
 - Removed stale sim/tb_top.cpp; sim/tb_core_harness.cpp referenced correctly

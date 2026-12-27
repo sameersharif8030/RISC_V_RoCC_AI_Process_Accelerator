@@ -41,12 +41,29 @@
 #define ROCC_CFG_CLEAR_ERROR 15u
 
 // Hardware performance counter selectors (PERF_RD).
+// 0-6: aggregate counters; 7-20: per-FSM-state cycle counters (busy states).
 #define ROCC_PERF_BUSY       0u
 #define ROCC_PERF_DMA        1u
 #define ROCC_PERF_MAC        2u
 #define ROCC_PERF_STALL      3u
 #define ROCC_PERF_COMMANDS   4u
 #define ROCC_PERF_DMA_WORDS  5u
+#define ROCC_PERF_ERROR      6u
+#define ROCC_PERF_STATE_IDLE 7u
+#define ROCC_PERF_STATE_RESP 8u
+#define ROCC_PERF_STATE_LD_RUN 9u
+#define ROCC_PERF_STATE_LD_WAIT 10u
+#define ROCC_PERF_STATE_EX_CLEAR 11u
+#define ROCC_PERF_STATE_EX_RD_IN 12u
+#define ROCC_PERF_STATE_EX_CAP_IN 13u
+#define ROCC_PERF_STATE_EX_RD_W 14u
+#define ROCC_PERF_STATE_EX_CAP_W 15u
+#define ROCC_PERF_STATE_EX_MAC_LOAD 16u
+#define ROCC_PERF_STATE_EX_MAC_RUN 17u
+#define ROCC_PERF_STATE_EX_NEXT 18u
+#define ROCC_PERF_STATE_EX_PP 19u
+#define ROCC_PERF_STATE_EX_WRITE 20u
+#define ROCC_PERF_STATE_COUNT 21u
 #define ROCC_PERF_ERROR      6u
 
 // Must match rtl/top_accelerator.sv SPAD_DEPTH.

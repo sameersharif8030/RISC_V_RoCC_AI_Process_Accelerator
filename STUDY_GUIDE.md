@@ -4,7 +4,7 @@
 
 1. `make lint` — Verilator `-Wall` (0 warnings), g++ `-Wall -Wextra -Werror`,
    ruff (0 findings), shellcheck (0 findings).
-2. `make test` — core regression 1467/1467, accelerator 171065 tests/0 errors,
+2. `make test` — core regression 1467/1467, accelerator 171080 tests/0 errors,
    4 seeds.
 3. `make synth` — Yosys generic synthesis, 0 errors/0 latches.
 4. `make fw` — rebuild firmware for mnist/fmnist/kmnist.
@@ -16,7 +16,7 @@
 - Quantized accuracy: MNIST 0.8653 (float 0.8676), FMNIST 0.6905 (float 0.6938),
   KMNIST 0.6177 (float 0.6196).
 - Cycles/sample (latency 1): ≈14193. MACs/sample: 796. Speedup vs scalar ≈7.92x.
-- Core: 1467 tests, 11 mutations. Accelerator: 171065 tests, 6 mutations.
+- Core: 1467 tests, 11 mutations. Accelerator: 171080 tests, 6 mutations.
 - Yosys: 0 errors, 0 latches, top LTP 2817 levels.
 
 ## Where things live

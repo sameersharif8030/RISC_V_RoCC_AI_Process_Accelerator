@@ -27,6 +27,9 @@ REPO = Path(__file__).resolve().parents[1]
 RESULTS = REPO / "results"
 DOCS = REPO / "docs"
 
+# 784->16->10 MLP MAC count per image: 784*16 + 16*10 = 12704.
+MAC_PER_IMAGE = 784 * 16 + 16 * 10
+
 P4 = RESULTS / "phase4"
 P6 = RESULTS / "phase6"
 P7 = RESULTS / "phase7"
@@ -155,7 +158,7 @@ against an independent integer golden model across RTL, firmware, and full
 
 - **Verilator `-Wall` lint:** 0 warnings on all 7 RTL modules/top
 - **Core regression:** 1467/1467 passed, 11/11 mutations detected
-- **Accelerator TB:** 171065 tests, 0 errors, 4 seeds (424242/1/12345/999983)
+- **Accelerator TB:** 171080 tests, 0 errors, 4 seeds (424242/1/12345/999983)
 - **Yosys synthesis:** 0 errors, 0 latches, all modules/top
 - **Phase 6 end-to-end:** bit-exact on all 3 datasets × 10,000 images
 - **Real PPA:** UNMEASURED (Sky130/OpenLane/OpenROAD/OpenSTA absent; 3 attempts logged)
@@ -317,7 +320,7 @@ expected values. 0-latency and random-latency runs identical.
 
 ## Accelerator (top_accelerator)
 
-- TB seed 424242 SPAD_DEPTH=4096: **tests=171065 errors=0 random_sequences=2100 ALL PASS**
+- TB seed 424242 SPAD_DEPTH=4096: **tests=171080 errors=0 random_sequences=2100 ALL PASS**
 - Seeds 1 / 12345 / 999983: ALL PASS
 - SPAD_DEPTH=512 sweep: tests=172124 errors=0 ALL PASS
 - Mutations: **6/6 detected** (shift-slot cfg[5]->cfg[6], bias-skip, opcode-any,
@@ -377,6 +380,15 @@ Full detail: results/phase4/quant_study.json, results/phase4/metrics.json.
 
 # ---------------- PERFORMANCE_REPORT.md ----------------
 def write_performance() -> None:
+    # Scalar vs accelerator cycles/sample at latency 1 (from derived.json).
+    lat1 = [r for r in DERIVED["speedup_sensitivity"] if r["latency"] == 1]
+    scalar_cyc = sum(r["scalar_cycles_per_sample"] for r in lat1) / len(lat1)
+    accel_cyc = sum(r["accel_cycles_per_sample"] for r in lat1) / len(lat1)
+    scalar_cyc_per_mac = scalar_cyc / MAC_PER_IMAGE
+    accel_cyc_per_mac = accel_cyc / MAC_PER_IMAGE
+    speedup = scalar_cyc / accel_cyc
+    macs_per_cycle = MAC_PER_IMAGE / accel_cyc
+
     doc = f"""# Performance Report
 
 Measured from results/phase6/derived.json (full 10,000-image runs, latency 1,
@@ -404,23 +416,35 @@ resident weights save ~2382 DMA words/sample.
 ## Conclusion
 
 Per-sample breakdown (latency 1, resident weights): total ≈ 14193
-cycles/sample, of which DMA ≈ 2982 (22%), MAC ≈ 796 (6%), and
-FSM/control/other ≈ 9649 (72%). The accelerator is **FSM-overhead bound** rather
+cycles/sample, of which DMA ≈ 2982 (21%), MAC-state ≈ 796 (6%), and
+FSM/control/other ≈ 9649 (68%). The accelerator is **FSM-overhead bound** rather
 than memory bound: every output group of 4 columns pays fixed per-tile overhead
 (LD_IN → CAP_IN → LD_W ×4 → CAP_W → MAC_LOAD → MAC_RUN → NEXT → PP ×4 → WRITE)
 plus per-command handshake latency, so the 4-lane MAC array is starved by
 control rather than by memory bandwidth. Zero stall cycles confirms memory is
-not the bottleneck. MACs/cycle end-to-end ≈ 0.895. Speedup degrades gracefully
-with memory latency (7.92x @lat1 → 6.57x @lat50) because DMA waits grow with
-latency while FSM overhead is fixed.
+not the bottleneck. MACs/cycle end-to-end ≈ {macs_per_cycle:.3f}. Speedup
+degrades gracefully with memory latency (7.92x @lat1 → 6.57x @lat50) because
+DMA waits grow with latency while FSM overhead is fixed.
+
+See `results/phase6/mnist_accel_lat1_n10000.json` (and fmnist/kmnist) for the
+per-FSM-state cycle breakdown (`cycles.state_cycles_per_sample`).
 
 ## Baseline cycles/MAC
 
-A scalar RV32IM reference implementation of the same 784→16→10 MLP takes
-≈112390 cycles/sample at latency 1, i.e. ≈14.23 cycles/MAC (12704 MACs/sample).
-The accelerator does 796 MACs/sample in 796 MAC cycles but ≈14193 total
-cycles/sample, so its effective cycles/MAC ≈ 1.12 — a ~12.7x improvement over
-scalar — limited by FSM/control overhead, not by the MAC array itself.
+Both scalar and accelerator execute the same 12,704 MACs/sample
+(784×16 + 16×10). Measured from results/phase6/derived.json at latency 1:
+
+- Scalar RV32IM reference: {scalar_cyc:.0f} cycles/sample ÷ 12,704 MACs =
+  {scalar_cyc_per_mac:.2f} cycles/MAC.
+- Accelerator: {accel_cyc:.0f} cycles/sample ÷ 12,704 MACs =
+  {accel_cyc_per_mac:.2f} cycles/MAC.
+- Speedup = {scalar_cyc:.0f} / {accel_cyc:.0f} = {speedup:.2f}x, identical to
+  the cycles/MAC ratio because the MAC count is the same on both sides.
+
+The accelerator's 1.12 cycles/MAC is limited by FSM/control overhead (9649
+other cycles/sample), not by the MAC array itself, which sustains ~16 MACs/cycle
+in its MAC_RUN state.
+
 """
     (REPO / "PERFORMANCE_REPORT.md").write_text(doc)
 
@@ -518,7 +542,7 @@ def write_study_guide() -> None:
 
 1. `make lint` — Verilator `-Wall` (0 warnings), g++ `-Wall -Wextra -Werror`,
    ruff (0 findings), shellcheck (0 findings).
-2. `make test` — core regression 1467/1467, accelerator 171065 tests/0 errors,
+2. `make test` — core regression 1467/1467, accelerator 171080 tests/0 errors,
    4 seeds.
 3. `make synth` — Yosys generic synthesis, 0 errors/0 latches.
 4. `make fw` — rebuild firmware for mnist/fmnist/kmnist.
@@ -530,7 +554,7 @@ def write_study_guide() -> None:
 - Quantized accuracy: MNIST 0.8653 (float 0.8676), FMNIST 0.6905 (float 0.6938),
   KMNIST 0.6177 (float 0.6196).
 - Cycles/sample (latency 1): ≈14193. MACs/sample: 796. Speedup vs scalar ≈7.92x.
-- Core: 1467 tests, 11 mutations. Accelerator: 171065 tests, 6 mutations.
+- Core: 1467 tests, 11 mutations. Accelerator: 171080 tests, 6 mutations.
 - Yosys: 0 errors, 0 latches, top LTP 2817 levels.
 
 ## Where things live

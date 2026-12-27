@@ -9,7 +9,7 @@ against an independent integer golden model across RTL, firmware, and full
 
 - **Verilator `-Wall` lint:** 0 warnings on all 7 RTL modules/top
 - **Core regression:** 1467/1467 passed, 11/11 mutations detected
-- **Accelerator TB:** 171065 tests, 0 errors, 4 seeds (424242/1/12345/999983)
+- **Accelerator TB:** 171080 tests, 0 errors, 4 seeds (424242/1/12345/999983)
 - **Yosys synthesis:** 0 errors, 0 latches, all modules/top
 - **Phase 6 end-to-end:** bit-exact on all 3 datasets × 10,000 images
 - **Real PPA:** UNMEASURED (Sky130/OpenLane/OpenROAD/OpenSTA absent; 3 attempts logged)
