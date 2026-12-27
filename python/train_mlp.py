@@ -10,7 +10,6 @@ from __future__ import annotations
 import gzip
 import json
 import math
-import os
 import struct
 import sys
 from pathlib import Path
@@ -19,7 +18,7 @@ import numpy as np
 
 REPO = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(REPO / "golden"))
-from model import LayerParams, infer, quantize_layer, sat8, shift_arith_floor_vec
+from model import LayerParams, infer, shift_arith_floor_vec
 
 RESULTS = REPO / "results" / "phase4"
 PARAMS = RESULTS / "params"
@@ -34,6 +33,8 @@ rng = np.random.default_rng(SEED)
 def load_idx_images(path: Path) -> np.ndarray:
     with gzip.open(path, "rb") as f:
         magic, n, rows, cols = struct.unpack(">IIII", f.read(16))
+        if magic != 2051:
+            raise ValueError(f"bad idx image magic {magic}")
         buf = f.read(n * rows * cols)
         data = np.frombuffer(buf, dtype=np.uint8).reshape(n, rows * cols).astype(np.float64)
     return data
@@ -41,22 +42,30 @@ def load_idx_images(path: Path) -> np.ndarray:
 def load_idx_labels(path: Path) -> np.ndarray:
     with gzip.open(path, "rb") as f:
         magic, n = struct.unpack(">II", f.read(8))
+        if magic != 2049:
+            raise ValueError(f"bad idx label magic {magic}")
         buf = f.read(n)
         return np.frombuffer(buf, dtype=np.uint8)
 
 DATASETS = {
-    "mnist":   dict(train_img=REPO / "data" / "mnist_train-images-idx3-ubyte.gz",
-                    train_lbl=REPO / "data" / "mnist_train-labels-idx1-ubyte.gz",
-                    test_img=REPO / "data" / "mnist_t10k-images-idx3-ubyte.gz",
-                    test_lbl=REPO / "data" / "mnist_t10k-labels-idx1-ubyte.gz"),
-    "fmnist":  dict(train_img=REPO / "data" / "fmnist_train-images-idx3-ubyte.gz",
-                    train_lbl=REPO / "data" / "fmnist_train-labels-idx1-ubyte.gz",
-                    test_img=REPO / "data" / "fmnist_t10k-images-idx3-ubyte.gz",
-                    test_lbl=REPO / "data" / "fmnist_t10k-labels-idx1-ubyte.gz"),
-    "kmnist":  dict(train_img=REPO / "data" / "kmnist_train-images-idx3-ubyte.gz",
-                    train_lbl=REPO / "data" / "kmnist_train-labels-idx1-ubyte.gz",
-                    test_img=REPO / "data" / "kmnist_t10k-images-idx3-ubyte.gz",
-                    test_lbl=REPO / "data" / "kmnist_t10k-labels-idx1-ubyte.gz"),
+    "mnist": {
+        "train_img": REPO / "data" / "mnist_train-images-idx3-ubyte.gz",
+        "train_lbl": REPO / "data" / "mnist_train-labels-idx1-ubyte.gz",
+        "test_img": REPO / "data" / "mnist_t10k-images-idx3-ubyte.gz",
+        "test_lbl": REPO / "data" / "mnist_t10k-labels-idx1-ubyte.gz",
+    },
+    "fmnist": {
+        "train_img": REPO / "data" / "fmnist_train-images-idx3-ubyte.gz",
+        "train_lbl": REPO / "data" / "fmnist_train-labels-idx1-ubyte.gz",
+        "test_img": REPO / "data" / "fmnist_t10k-images-idx3-ubyte.gz",
+        "test_lbl": REPO / "data" / "fmnist_t10k-labels-idx1-ubyte.gz",
+    },
+    "kmnist": {
+        "train_img": REPO / "data" / "kmnist_train-images-idx3-ubyte.gz",
+        "train_lbl": REPO / "data" / "kmnist_train-labels-idx1-ubyte.gz",
+        "test_img": REPO / "data" / "kmnist_t10k-images-idx3-ubyte.gz",
+        "test_lbl": REPO / "data" / "kmnist_t10k-labels-idx1-ubyte.gz",
+    },
 }
 
 # ---------------- MLP training (float, numpy) ----------------
@@ -86,7 +95,6 @@ def train(X, y, H=16, epochs=40, lr=0.3, lr_decay=0.97, l2=1e-4, seed=SEED):
         z2s = z2 - z2.max(axis=1, keepdims=True)
         e = np.exp(z2s)
         p = e / e.sum(axis=1, keepdims=True)
-        loss = -np.log(p[np.arange(n), y.astype(int)] + 1e-12).mean() + l2 * (W1**2).sum() + l2 * (W2**2).sum()
         # backward
         dz2 = (p - Y) / n
         dW2 = a1.T @ dz2 + 2*l2*W2
@@ -106,7 +114,7 @@ def accuracy_float(X, y, W1, b1, W2, b2):
     return float((pred == y).mean())
 
 # ---------------- Quantization + calibration study ----------------
-def calibrate_shift(X_acts, target_max=127.0, shifts=range(0, 8)):
+def calibrate_shift(X_acts, target_max=127.0, shifts=range(8)):
     """Choose activation shift that minimizes saturation while keeping range."""
     best = None
     for s in shifts:
@@ -160,16 +168,15 @@ def quantize_model(W1, b1, W2, b2, X_calib, y_calib, X_val, y_val):
     acc1v_b = acc1v_q + B1q.astype(np.int64)
 
     best = None  # (val_acc, s1, s2)
-    for s1 in range(0, 25):
+    for s1 in range(25):
         h1 = np.clip(shift_arith_floor_vec(acc1_b, s1), 0, None)
         h1 = np.clip(h1, -128, 127).astype(np.int64)
         h1v = np.clip(shift_arith_floor_vec(acc1v_b, s1), 0, None)
         h1v = np.clip(h1v, -128, 127).astype(np.int64)
 
-        acc2_b = h1 @ W2q.T + B2q.astype(np.int64)
         acc2v_b = h1v @ W2q.T + B2q.astype(np.int64)
 
-        for s2 in range(0, 25):
+        for s2 in range(25):
             outv = np.clip(shift_arith_floor_vec(acc2v_b, s2), 0, None)
             outv = np.clip(outv, -128, 127).astype(np.int8)
             pred = outv.argmax(axis=1)
@@ -178,13 +185,16 @@ def quantize_model(W1, b1, W2, b2, X_calib, y_calib, X_val, y_val):
                 best = (acc, s1, s2)
 
     (val_acc, s1, s2) = best
-    return dict(
-        W1q=W1q, B1q=B1q, W2q=W2q, B2q=B2q,
-        shift1=int(s1), shift2=int(s2),
-        S_in=float(S_in), S_w1=float(S_w1), S_w2=float(S_w2),
-        val_acc=float(val_acc),
-        cal=dict(l1=dict(shift=int(s1)), l2=dict(shift=int(s2))),
-    )
+    return {
+        "W1q": W1q, "B1q": B1q, "W2q": W2q, "B2q": B2q,
+        "shift1": int(s1), "shift2": int(s2),
+        "S_in": float(S_in), "S_w1": float(S_w1), "S_w2": float(S_w2),
+        "val_acc": float(val_acc),
+        "cal": {
+            "l1": {"shift": int(s1)},
+            "l2": {"shift": int(s2)},
+        },
+    }
 
 def evaluate_quantized(X_test, y_test, W1q, B1q, W2q, B2q, s1, s2, S_in):
     """Run golden-model integer inference; return accuracy + logits."""
@@ -196,10 +206,10 @@ def evaluate_quantized(X_test, y_test, W1q, B1q, W2q, B2q, s1, s2, S_in):
     acc = float((preds == y_test).mean())
     return acc, logits, preds
 
-def pack_test_header(X_test, y_test, name, outpath):
-    """Pack test images+labels into a C header the firmware can embed."""
-    n, d = X_test.shape
-    Xq = np.clip(np.round(X_test * 255.0) - 128, -128, 127).astype(np.int8)
+def pack_test_header(Xq, y_test, name, outpath):
+    """Pack already-quantized INT8 test images and labels into a C header."""
+    n, d = Xq.shape
+    Xq = np.asarray(Xq, dtype=np.int8)
     lines = [f"// {name} test set: {n} images x {d} pixels, generated by train_mlp.py seed={SEED}",
              f"#define {name.upper()}_N {n}",
              f"#define {name.upper()}_DIM {d}",
@@ -232,15 +242,16 @@ def main():
 
         # quantize (use first 1000 train as calibration, last 1000 as validation)
         q = quantize_model(W1, b1, W2, b2, Xtr[:1000], ytr[:1000], Xtr[-1000:], ytr[-1000:])
-        acc_q, logits, preds = evaluate_quantized(Xte, yte,
-                                                  q["W1q"], q["B1q"], q["W2q"], q["B2q"],
-                                                  q["shift1"], q["shift2"], q["S_in"])
+        acc_q, _logits, _preds = evaluate_quantized(Xte, yte,
+                                                    q["W1q"], q["B1q"], q["W2q"], q["B2q"],
+                                                    q["shift1"], q["shift2"], q["S_in"])
         print(f"  quantized test accuracy: {acc_q:.4f}  shifts l1={q['shift1']} l2={q['shift2']}")
 
         # save params
         payload = {
             "dataset": name,
             "seed": SEED,
+            "input_scale": float(q["S_in"]),
             "float_accuracy": acc_float,
             "quant_accuracy": acc_q,
             "calibration": q["cal"],
@@ -251,18 +262,18 @@ def main():
         }
         (PARAMS / f"{name}.json").write_text(json.dumps(payload, indent=1))
 
-        # save test data header
-        Xq = np.clip(np.round(Xte), -128, 127).astype(np.int8)
+        # save test data header using the same input quantization as evaluate_quantized
+        Xq = np.clip(np.round(Xte * q["S_in"]), -128, 127).astype(np.int8)
         pack_test_header(Xq, yte, name, TESTDATA / f"{name}_test.h")
 
         metrics["datasets"][name] = {
-            "n_test": int(len(yte)),
+            "n_test": len(yte),
             "float_accuracy": acc_float,
             "quant_accuracy": acc_q,
             "shift1": q["shift1"],
             "shift2": q["shift2"],
         }
-        print(f"  saved")
+        print("  saved")
 
     (RESULTS / "metrics.json").write_text(json.dumps(metrics, indent=2))
     print("\nALL DATASETS DONE -> results/phase4/")

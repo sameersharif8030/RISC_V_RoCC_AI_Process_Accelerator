@@ -1,6 +1,7 @@
 {
  "dataset": "fmnist",
  "seed": 20261226,
+ "input_scale": 127.0,
  "float_accuracy": 0.6938,
  "quant_accuracy": 0.5807,
  "calibration": {

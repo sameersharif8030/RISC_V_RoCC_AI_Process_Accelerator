@@ -1,0 +1,182 @@
+{
+  "full_runs": [
+    {
+      "dataset": "mnist",
+      "n_images": 10000,
+      "bit_exact": 10000,
+      "accuracy_hardware": 0.8448,
+      "accuracy_quantized_python": 0.8448,
+      "accuracy_float": 0.8676,
+      "fw_cycles_per_sample": 14193.4731,
+      "tb_cycles_per_sample": 14230.7231,
+      "dma_per_sample": 2982.0,
+      "mac_per_sample": 796.0,
+      "stall_per_sample": 0.0,
+      "other_accel_per_sample": 9649.5,
+      "host_overhead_per_sample": 765.9731,
+      "macs_per_cycle_end_to_end": 0.8950592931338279,
+      "dma_words_per_sample": 994.0
+    },
+    {
+      "dataset": "fmnist",
+      "n_images": 10000,
+      "bit_exact": 10000,
+      "accuracy_hardware": 0.5807,
+      "accuracy_quantized_python": 0.5807,
+      "accuracy_float": 0.6938,
+      "fw_cycles_per_sample": 14193.6943,
+      "tb_cycles_per_sample": 14230.9443,
+      "dma_per_sample": 2982.0,
+      "mac_per_sample": 796.0,
+      "stall_per_sample": 0.0,
+      "other_accel_per_sample": 9649.5,
+      "host_overhead_per_sample": 766.1943,
+      "macs_per_cycle_end_to_end": 0.8950453441849879,
+      "dma_words_per_sample": 994.0
+    },
+    {
+      "dataset": "kmnist",
+      "n_images": 10000,
+      "bit_exact": 10000,
+      "accuracy_hardware": 0.5894,
+      "accuracy_quantized_python": 0.5894,
+      "accuracy_float": 0.6196,
+      "fw_cycles_per_sample": 14193.1677,
+      "tb_cycles_per_sample": 14230.4177,
+      "dma_per_sample": 2982.0,
+      "mac_per_sample": 796.0,
+      "stall_per_sample": 0.0,
+      "other_accel_per_sample": 9649.5,
+      "host_overhead_per_sample": 765.6677,
+      "macs_per_cycle_end_to_end": 0.8950785524784577,
+      "dma_words_per_sample": 994.0
+    }
+  ],
+  "speedup_sensitivity": [
+    {
+      "dataset": "mnist",
+      "latency": 1,
+      "n_images": 1000,
+      "accel_cycles_per_sample": 14193.464,
+      "scalar_cycles_per_sample": 112385.669,
+      "speedup": 7.918128301871904,
+      "accel_bit_exact": 1000,
+      "scalar_bit_exact": 1000
+    },
+    {
+      "dataset": "mnist",
+      "latency": 10,
+      "n_images": 1000,
+      "accel_cycles_per_sample": 23557.964,
+      "scalar_cycles_per_sample": 170345.669,
+      "speedup": 7.230916432336852,
+      "accel_bit_exact": 1000,
+      "scalar_bit_exact": 1000
+    },
+    {
+      "dataset": "mnist",
+      "latency": 50,
+      "n_images": 1000,
+      "accel_cycles_per_sample": 65177.964,
+      "scalar_cycles_per_sample": 427945.669,
+      "speedup": 6.565802960644797,
+      "accel_bit_exact": 1000,
+      "scalar_bit_exact": 1000
+    },
+    {
+      "dataset": "fmnist",
+      "latency": 1,
+      "n_images": 1000,
+      "accel_cycles_per_sample": 14193.742,
+      "scalar_cycles_per_sample": 112386.919,
+      "speedup": 7.918061283627671,
+      "accel_bit_exact": 1000,
+      "scalar_bit_exact": 1000
+    },
+    {
+      "dataset": "fmnist",
+      "latency": 10,
+      "n_images": 1000,
+      "accel_cycles_per_sample": 23558.242,
+      "scalar_cycles_per_sample": 170346.919,
+      "speedup": 7.230884163597606,
+      "accel_bit_exact": 1000,
+      "scalar_bit_exact": 1000
+    },
+    {
+      "dataset": "fmnist",
+      "latency": 50,
+      "n_images": 1000,
+      "accel_cycles_per_sample": 65178.242,
+      "scalar_cycles_per_sample": 427946.919,
+      "speedup": 6.565794134183613,
+      "accel_bit_exact": 1000,
+      "scalar_bit_exact": 1000
+    },
+    {
+      "dataset": "kmnist",
+      "latency": 1,
+      "n_images": 1000,
+      "accel_cycles_per_sample": 14193.206,
+      "scalar_cycles_per_sample": 112386.041,
+      "speedup": 7.918298445044763,
+      "accel_bit_exact": 1000,
+      "scalar_bit_exact": 1000
+    },
+    {
+      "dataset": "kmnist",
+      "latency": 10,
+      "n_images": 1000,
+      "accel_cycles_per_sample": 23557.706,
+      "scalar_cycles_per_sample": 170346.041,
+      "speedup": 7.231011415118264,
+      "accel_bit_exact": 1000,
+      "scalar_bit_exact": 1000
+    },
+    {
+      "dataset": "kmnist",
+      "latency": 50,
+      "n_images": 1000,
+      "accel_cycles_per_sample": 65177.706,
+      "scalar_cycles_per_sample": 427946.041,
+      "speedup": 6.565834658249556,
+      "accel_bit_exact": 1000,
+      "scalar_bit_exact": 1000
+    }
+  ],
+  "weight_reuse": [
+    {
+      "dataset": "mnist",
+      "n_images": 10000,
+      "resident_cycles_per_sample": 14193.4731,
+      "reload_cycles_per_sample": 21348.2231,
+      "cycle_ratio_reload_over_resident": 1.5040873329305144,
+      "resident_dma_words_per_sample": 994.0,
+      "reload_dma_words_per_sample": 3376.0,
+      "dma_words_saved_per_sample": 2382.0,
+      "reload_bit_exact": 10000
+    },
+    {
+      "dataset": "fmnist",
+      "n_images": 10000,
+      "resident_cycles_per_sample": 14193.6943,
+      "reload_cycles_per_sample": 21348.4443,
+      "cycle_ratio_reload_over_resident": 1.5040794770393215,
+      "resident_dma_words_per_sample": 994.0,
+      "reload_dma_words_per_sample": 3376.0,
+      "dma_words_saved_per_sample": 2382.0,
+      "reload_bit_exact": 10000
+    },
+    {
+      "dataset": "kmnist",
+      "n_images": 10000,
+      "resident_cycles_per_sample": 14193.1677,
+      "reload_cycles_per_sample": 21347.9177,
+      "cycle_ratio_reload_over_resident": 1.5040981795769244,
+      "resident_dma_words_per_sample": 994.0,
+      "reload_dma_words_per_sample": 3376.0,
+      "dma_words_saved_per_sample": 2382.0,
+      "reload_bit_exact": 10000
+    }
+  ]
+}

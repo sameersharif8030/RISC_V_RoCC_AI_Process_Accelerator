@@ -1,6 +1,7 @@
 {
  "dataset": "mnist",
  "seed": 20261226,
+ "input_scale": 127.0,
  "float_accuracy": 0.8676,
  "quant_accuracy": 0.8448,
  "calibration": {

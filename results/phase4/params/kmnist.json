@@ -1,6 +1,7 @@
 {
  "dataset": "kmnist",
  "seed": 20261226,
+ "input_scale": 127.0,
  "float_accuracy": 0.6196,
  "quant_accuracy": 0.5894,
  "calibration": {
