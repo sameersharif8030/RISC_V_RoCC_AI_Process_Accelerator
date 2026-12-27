@@ -27,3 +27,4 @@ __pycache__/
 # OS
 .DS_Store
 obj_dir_top/
+obj_dir_core/

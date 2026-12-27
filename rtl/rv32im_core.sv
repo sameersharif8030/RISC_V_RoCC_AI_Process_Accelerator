@@ -64,6 +64,10 @@ module rv32im_core #(
     output logic                   top_mem_rd_we,
     output logic [4:0]             top_mem_rd_addr,
     output logic [XLEN-1:0]        top_mem_rd_val,
+    // ALU direct writeback observability (fires same cycle as load/RoCC writeback)
+    output logic                   top_ex_wb_we,
+    output logic [4:0]             top_ex_wb_rd,
+    output logic [XLEN-1:0]        top_ex_wb_val,
     output logic [6:0]             top_ex_opcode,
     output logic [31:0]            top_id_instr,
     output logic [31:0]            top_ex_instr,
@@ -101,7 +105,7 @@ module rv32im_core #(
     logic [XLEN-1:0] regfile [31:0];
 
     logic is_custom0, is_op_imm, is_load, is_store, is_branch, is_jal, is_jalr;
-    logic is_auipc, is_lui;
+    logic is_auipc, is_lui, is_csr;
 
     // ---------------- EX stage ----------------
     logic [XLEN-1:0] ex_pc, ex_rs1_val, ex_rs2_val, ex_imm;
@@ -109,8 +113,9 @@ module rv32im_core #(
     logic [4:0]      ex_rs1, ex_rs2;
     logic [2:0]      ex_funct3;
     logic [6:0]      ex_funct7, ex_opcode;
+    logic [11:0]     ex_csr_addr;
     logic            ex_valid;
-    logic            ex_is_branch, ex_is_jal, ex_is_jalr;
+    logic            ex_is_branch, ex_is_jal, ex_is_jalr, ex_is_csr;
     logic [XLEN-1:0] ex_alu_out;
     logic            ex_branch_taken;
     logic [XLEN-1:0] ex_branch_target;
@@ -118,17 +123,28 @@ module rv32im_core #(
     logic [XLEN-1:0] ex_ctrl_target;  // target pc
 
     // ---------------- MEM/WB ----------------
-    logic [XLEN-1:0] mem_rd_val;
-    logic [4:0]      mem_rd_addr;
-    logic            mem_rd_we;
+    logic [4:0]      pend_rd;
+    logic [2:0]      pend_funct3;
+    // Last register written by ALU direct writeback; suppresses a load/RoCC
+    // response that targets the same register one cycle later (ALU is newer).
+    logic [4:0]      last_alu_wb_rd;
+    logic            last_alu_wb_we;
 
-    // CSRs
-    logic [XLEN-1:0] mcycle, minstret;
+    // Combinational load response value (sign/zero-extend byte/half/word).
+    logic [XLEN-1:0] load_resp_val;
+
+    // CSRs (64-bit counters; low/high halves readable via CSRRS/CSRRW)
+    logic [63:0] mcycle, minstret;
+    logic [XLEN-1:0] csr_rdata, csr_src, csr_new_val;
+    logic            csr_we;
 
     // Pipeline stall: load-use hazard (ID load follows EX load) blocks IF/ID.
     logic stall_ifid;
     // Pipeline squash: control-flow change in EX flushes IF/ID.
     logic squash_ifid;
+
+    // PC of instruction currently being fetched
+    logic [XLEN-1:0] if_pc;
 
     // ---------------- PC update ----------------
     always_comb begin
@@ -151,10 +167,19 @@ module rv32im_core #(
     // ---------------- IF ----------------
     always_ff @(posedge clk) begin
         if (reset) begin
-            if_instr <= '0; if_valid <= 1'b0;
+            if_instr <= '0; if_valid <= 1'b0; if_pc <= '0;
         end else if (imem_ready && !stall_ifid) begin
-            if_instr <= imem_rdata;
-            if_valid <= 1'b1;
+            if (ex_valid && ex_ctrl_flow) begin
+                // Control flow resolved in EX: the instruction at the old pc
+                // is wrong-path; flush IF so target is fetched next cycle.
+                if_instr <= '0;
+                if_valid <= 1'b0;
+                if_pc    <= '0;
+            end else begin
+                if_instr <= imem_rdata;
+                if_pc    <= pc;
+                if_valid <= 1'b1;
+            end
         end
     end
 
@@ -166,7 +191,7 @@ module rv32im_core #(
             id_instr <= '0; id_pc <= '0; id_valid <= 1'b0;
         end else if (!stall_ifid) begin
             id_instr <= squash_ifid ? 32'h00000013 : if_instr;  // nop on squash
-            id_pc    <= pc;
+            id_pc    <= if_pc;
             id_valid <= if_valid && imem_ready && !squash_ifid;
         end
     end
@@ -199,24 +224,35 @@ module rv32im_core #(
     assign is_jalr    = (opcode == 7'b1100111);
     assign is_auipc   = (opcode == 7'b0010111);
     assign is_lui     = (opcode == 7'b0110111);
+    // CSR instructions (SYSTEM opcode, funct3 001/010/011/101/110/111).
+    assign is_csr     = (opcode == 7'b1110011) &&
+                        (funct3 == 3'b001 || funct3 == 3'b010 || funct3 == 3'b011 ||
+                         funct3 == 3'b101 || funct3 == 3'b110 || funct3 == 3'b111);
 
     // ---------------- Register read ----------------
     always_comb begin
         rs1_val = (rs1 == 5'd0) ? '0 : regfile[rs1];
         rs2_val = (rs2 == 5'd0) ? '0 : regfile[rs2];
-        // Forward MEM-stage writeback value if it targets an ID-source reg.
-        if (mem_rd_we && mem_rd_addr != 5'd0) begin
-            if (mem_rd_addr == rs1) rs1_val = mem_rd_val;
-            if (mem_rd_addr == rs2) rs2_val = mem_rd_val;
+        // Forward ALU direct writeback (newest instruction).
+        if (ex_valid && !ex_is_load && !ex_is_store && !ex_is_branch && ex_rd != 5'd0) begin
+            if (ex_rd == rs1 && rs1 != 5'd0) rs1_val = ex_alu_out;
+            if (ex_rd == rs2 && rs2 != 5'd0) rs2_val = ex_alu_out;
         end
-        // Forward EX-stage ALU result if it targets an ID-source reg and MEM
-        // is not already forwarding to that same reg (MEM is newer, wins on
-        // per-register conflict).
-        if (ex_valid && ex_rd != 5'd0) begin
-            if (!(mem_rd_we && mem_rd_addr != 5'd0 && mem_rd_addr == rs1 && rs1 != 5'd0) &&
-                rs1 != 5'd0 && ex_rd == rs1) rs1_val = ex_alu_out;
-            if (!(mem_rd_we && mem_rd_addr != 5'd0 && mem_rd_addr == rs2 && rs2 != 5'd0) &&
-                rs2 != 5'd0 && ex_rd == rs2) rs2_val = ex_alu_out;
+        // Forward load response (older instruction) if no ALU conflict.
+        if (dmem_resp_valid && pend_rd != 5'd0) begin
+            if (!(ex_valid && !ex_is_load && !ex_is_store && !ex_is_branch && ex_rd != 5'd0 && ex_rd == rs1) &&
+                pend_rd == rs1 && rs1 != 5'd0) rs1_val = load_resp_val;
+            if (!(ex_valid && !ex_is_load && !ex_is_store && !ex_is_branch && ex_rd != 5'd0 && ex_rd == rs2) &&
+                pend_rd == rs2 && rs2 != 5'd0) rs2_val = load_resp_val;
+        end
+        // Forward RoCC response (older instruction) if no ALU/load conflict.
+        if (rocc_resp_valid && rocc_resp_rd != 5'd0) begin
+            if (!(ex_valid && !ex_is_load && !ex_is_store && !ex_is_branch && ex_rd != 5'd0 && ex_rd == rs1) &&
+                !(dmem_resp_valid && pend_rd != 5'd0 && pend_rd == rs1) &&
+                rocc_resp_rd == rs1 && rs1 != 5'd0) rs1_val = rocc_resp_data;
+            if (!(ex_valid && !ex_is_load && !ex_is_store && !ex_is_branch && ex_rd != 5'd0 && ex_rd == rs2) &&
+                !(dmem_resp_valid && pend_rd != 5'd0 && pend_rd == rs2) &&
+                rocc_resp_rd == rs2 && rs2 != 5'd0) rs2_val = rocc_resp_data;
         end
     end
 
@@ -239,6 +275,18 @@ module rv32im_core #(
             ex_rs1     <= '0; ex_rs2     <= '0;
             ex_imm     <= '0; ex_rd    <= '0; ex_funct3  <= '0;
             ex_funct7  <= '0; ex_opcode<= '0; ex_valid   <= 1'b0;
+            ex_csr_addr <= '0;
+            ex_is_branch <= 1'b0; ex_is_jal <= 1'b0; ex_is_jalr <= 1'b0;
+            ex_is_csr    <= 1'b0;
+        end else if (squash_ifid) begin
+            // Wrong-path instruction in ID: insert a bubble into EX.
+            ex_pc      <= '0; ex_rs1_val <= '0; ex_rs2_val <= '0;
+            ex_rs1     <= '0; ex_rs2     <= '0;
+            ex_imm     <= '0; ex_rd    <= '0; ex_funct3  <= '0;
+            ex_funct7  <= '0; ex_opcode<= '0; ex_valid   <= 1'b0;
+            ex_csr_addr <= '0;
+            ex_is_branch <= 1'b0; ex_is_jal <= 1'b0; ex_is_jalr <= 1'b0;
+            ex_is_csr    <= 1'b0;
         end else if (!stall_ifid) begin
             ex_pc     <= id_pc;
             ex_rs1_val<= rs1_val;
@@ -251,9 +299,11 @@ module rv32im_core #(
             ex_funct7 <= funct7;
             ex_opcode <= opcode;
             ex_valid  <= id_valid;
+            ex_csr_addr <= id_instr[31:20];
             ex_is_branch <= is_branch;
             ex_is_jal    <= is_jal;
             ex_is_jalr   <= is_jalr;
+            ex_is_csr    <= is_csr;
         end
     end
 
@@ -273,42 +323,89 @@ module rv32im_core #(
     assign alu_lt  = ($signed(alu_a) < $signed(alu_b));
     assign alu_ltu = (alu_a < alu_b);
 
+    /* verilator lint_off UNUSEDSIGNAL */
+    logic signed [63:0] mul64;
+    /* verilator lint_on UNUSEDSIGNAL */
+
     always_comb begin
         ex_alu_out = '0;
-        unique case (ex_funct3)
-            3'b000: begin
-                if (ex_opcode == 7'b0110011 && ex_funct7 == 7'b0000000) ex_alu_out = alu_sum;          // ADD
-                else if (ex_opcode == 7'b0110011 && ex_funct7 == 7'b0100000) ex_alu_out = alu_a - alu_b; // SUB
-                else ex_alu_out = alu_sum;                                                            // ADDI
-            end
-            3'b001: ex_alu_out = alu_a << alu_b[4:0];                                                 // SLL/SLLI
-            3'b010: ex_alu_out = alu_lt ? 32'd1 : 32'd0;                                              // SLT/SLTI
-            3'b011: ex_alu_out = alu_ltu ? 32'd1 : 32'd0;                                             // SLTU/SLTIU
-            3'b100: ex_alu_out = alu_a ^ alu_b;                                                       // XOR/XORI
-            3'b101: begin
-                if (ex_funct7 == 7'b0100000) ex_alu_out = alu_a >>> alu_b[4:0];                       // SRA/SRAI
-                else                         ex_alu_out = alu_a >> alu_b[4:0];                        // SRL/SRLI
-            end
-            3'b110: ex_alu_out = alu_a | alu_b;                                                       // OR/ORI
-            3'b111: ex_alu_out = alu_a & alu_b;                                                       // AND/ANDI
-            default: ex_alu_out = alu_sum;
-        endcase
+        mul64 = '0;
+        // Loads/stores always compute address (ADD); funct3 is a size selector, not an ALU op.
+        if (ex_opcode == 7'b0000011 || ex_opcode == 7'b0100011)
+            ex_alu_out = alu_sum;
+        else
+            unique case (ex_funct3)
+                3'b000: begin
+                    if (ex_opcode == 7'b0110011 && ex_funct7 == 7'b0000000) ex_alu_out = alu_sum;          // ADD
+                    else if (ex_opcode == 7'b0110011 && ex_funct7 == 7'b0100000) ex_alu_out = alu_a - alu_b; // SUB
+                    else ex_alu_out = alu_sum;                                                            // ADDI
+                end
+                3'b001: ex_alu_out = alu_a << alu_b[4:0];                                                 // SLL/SLLI
+                3'b010: ex_alu_out = alu_lt ? 32'd1 : 32'd0;                                              // SLT/SLTI
+                3'b011: ex_alu_out = alu_ltu ? 32'd1 : 32'd0;                                             // SLTU/SLTIU
+                3'b100: ex_alu_out = alu_a ^ alu_b;                                                       // XOR/XORI
+                3'b101: begin
+                    if (ex_funct7 == 7'b0100000) ex_alu_out = $signed(alu_a) >>> alu_b[4:0];   // SRA/SRAI
+                    else                         ex_alu_out = alu_a >> alu_b[4:0];        // SRL/SRLI
+                end
+                3'b110: ex_alu_out = alu_a | alu_b;                                                       // OR/ORI
+                3'b111: ex_alu_out = alu_a & alu_b;                                                       // AND/ANDI
+                default: ex_alu_out = alu_sum;
+            endcase
         // MUL/DIV (RV32IM)
         if (ex_opcode == 7'b0110011 && ex_funct7 == 7'b0000001) begin
             unique case (ex_funct3)
                 3'b000: ex_alu_out = alu_a * alu_b;              // MUL
-                3'b001: ex_alu_out = $signed(alu_a) * $signed(alu_b); // MULH
-                3'b010: ex_alu_out = $signed(alu_a) * alu_b;     // MULHSU
-                3'b011: ex_alu_out = alu_a * alu_b;              // MULHU
-                3'b100: ex_alu_out = alu_b != 0 ? $signed(alu_a) / $signed(alu_b) : -1; // DIV
-                3'b101: ex_alu_out = alu_b != 0 ? alu_a / alu_b : -1;       // DIVU
-                3'b110: ex_alu_out = alu_b != 0 ? $signed(alu_a) % $signed(alu_b) : alu_a; // REM
-                3'b111: ex_alu_out = alu_b != 0 ? alu_a % alu_b : alu_a;    // REMU
+                3'b001: begin mul64 = $signed(alu_a) * $signed(alu_b); ex_alu_out = mul64[63:32]; end // MULH
+                3'b010: begin mul64 = $signed(alu_a) * $signed({1'b0, alu_b}); ex_alu_out = mul64[63:32]; end // MULHSU
+                3'b011: begin mul64 = alu_a * alu_b; ex_alu_out = mul64[63:32]; end // MULHU
+                3'b100: begin // DIV
+                    if (alu_b == 0) ex_alu_out = 32'hFFFFFFFF;
+                    else if (alu_a == 32'h80000000 && alu_b == 32'hFFFFFFFF) ex_alu_out = 32'h80000000;
+                    else ex_alu_out = $signed(alu_a) / $signed(alu_b);
+                end
+                3'b101: begin // DIVU
+                    if (alu_b == 0) ex_alu_out = 32'hFFFFFFFF;
+                    else ex_alu_out = alu_a / alu_b;
+                end
+                3'b110: begin // REM
+                    if (alu_b == 0) ex_alu_out = alu_a;
+                    else if (alu_a == 32'h80000000 && alu_b == 32'hFFFFFFFF) ex_alu_out = 32'd0;
+                    else ex_alu_out = $signed(alu_a) % $signed(alu_b);
+                end
+                3'b111: begin // REMU
+                    if (alu_b == 0) ex_alu_out = alu_a;
+                    else ex_alu_out = alu_a % alu_b;
+                end
             endcase
         end
         // LUI / AUIPC
         if (ex_opcode == 7'b0110111) ex_alu_out = alu_b;                                              // LUI
         if (ex_opcode == 7'b0010111) ex_alu_out = alu_a + alu_b;                                      // AUIPC
+        // CSR read result (CSRRS/CSRRC/CSRRW return old value)
+        if (ex_is_csr) ex_alu_out = csr_rdata;
+    end
+
+    // ---------------- CSR decode / old value / write value ----------------
+    // Supported: mcycle 0xB00, mcycleh 0xB80, minstret 0xB02, minstreth 0xB82.
+    always_comb begin
+        unique case (ex_csr_addr)
+            12'hB00: csr_rdata = mcycle[31:0];
+            12'hB80: csr_rdata = mcycle[63:32];
+            12'hB02: csr_rdata = minstret[31:0];
+            12'hB82: csr_rdata = minstret[63:32];
+            default: csr_rdata = '0;
+        endcase
+        csr_src = ex_funct3[2] ? {27'b0, ex_rs1} : ex_rs1_val;
+        // RW always writes; RS/RC write only when rs1/zimm != 0.
+        csr_we = ex_valid && ex_is_csr &&
+                 ((ex_funct3[1:0] == 2'b01) || (ex_rs1 != 5'd0));
+        unique case (ex_funct3[1:0])
+            2'b01:   csr_new_val = csr_src;          // RW
+            2'b10:   csr_new_val = csr_rdata | csr_src;  // RS
+            2'b11:   csr_new_val = csr_rdata & ~csr_src; // RC
+            default: csr_new_val = csr_rdata;
+        endcase
     end
 
     // Branch resolution
@@ -339,60 +436,76 @@ module rv32im_core #(
         end
     end
 
-    // Load-use stall: if EX is a load and ID needs its destination register.
-    assign stall_ifid = ex_valid && is_load &&
-                        (id_valid && ((rs1 == ex_rd && ex_rd != 5'd0) ||
-                                      (rs2 == ex_rd && ex_rd != 5'd0)));
+    // Load-use stall: if EX is a load whose response hasn't returned yet,
+    // block IF/ID so only one load is outstanding at a time (keeps pend_rd
+    // stable when dmem_resp_valid fires).
+    assign stall_ifid = ex_valid && ex_is_load && !dmem_resp_valid;
     assign squash_ifid = ex_valid && ex_ctrl_flow;
 
     // ---------------- MEM stage: data memory + RoCC response ----------------
+    // pend_rd/pend_funct3 latch the load's destination while its response
+    // returns one cycle later. All regfile writes happen in the Writeback
+    // block below so there is a single, deterministic priority order.
+    // last_alu_wb_*: tracks ALU direct writeback to suppress a load/RoCC
+    // response targeting the same register one cycle later (ALU is newer).
+    // Persists until consumed by a response writeback.
     always_ff @(posedge clk) begin
         if (reset) begin
-            mem_rd_val   <= '0; mem_rd_addr <= '0; mem_rd_we <= 1'b0;
+            pend_rd       <= '0;
+            pend_funct3   <= '0;
+            last_alu_wb_rd  <= '0;
+            last_alu_wb_we  <= 1'b0;
         end else begin
-            mem_rd_we <= 1'b0;
-            // default: ALU result writes back (unless load/store override)
-            mem_rd_val <= ex_alu_out;
-            mem_rd_addr <= ex_rd;
-
-            if (ex_valid && !is_load && !is_store)
-                mem_rd_we <= 1'b1;
-            if (ex_valid && (is_load || is_store)) begin
-                mem_rd_we <= (ex_opcode == 7'b0100011);
-                mem_rd_val <= alu_sum;  // address
-                mem_rd_addr <= ex_rd;
+            if (ex_valid && ex_is_load) begin
+                pend_rd     <= ex_rd;
+                pend_funct3 <= ex_funct3;
             end
 
-            // load response: sign/zero-extend byte/half/word
-            if (dmem_resp_valid) begin
-                mem_rd_we <= 1'b1;
-                mem_rd_addr <= ex_rd;
-                unique case (ex_funct3)
-                    3'b000: mem_rd_val <= {{24{dmem_resp_rdata[7]}}, dmem_resp_rdata[7:0]};   // LB
-                    3'b001: mem_rd_val <= {{16{dmem_resp_rdata[15]}}, dmem_resp_rdata[15:0]}; // LH
-                    3'b010: mem_rd_val <= dmem_resp_rdata;                                    // LW
-                    3'b100: mem_rd_val <= {24'b0, dmem_resp_rdata[7:0]};                      // LBU
-                    3'b101: mem_rd_val <= {16'b0, dmem_resp_rdata[15:0]};                     // LHU
-                    default:  mem_rd_val <= dmem_resp_rdata;
-                endcase
-            end
-
-            // RoCC response capture
-            if (rocc_resp_valid) begin
-                mem_rd_val <= rocc_resp_data;
-                mem_rd_addr <= rocc_resp_rd;
-                mem_rd_we <= 1'b1;
+            if (ex_valid && !ex_is_load && !ex_is_store && !ex_is_branch && (ex_rd != 5'd0)) begin
+                last_alu_wb_we <= 1'b1;
+                last_alu_wb_rd <= ex_rd;
+            end else begin
+                last_alu_wb_we <= 1'b0;
             end
         end
     end
 
+    // Combinational load response value (sign/zero-extend byte/half/word).
+    always_comb begin
+        load_resp_val = dmem_resp_rdata;
+        unique case (pend_funct3)
+            3'b000: load_resp_val = {{24{dmem_resp_rdata[7]}}, dmem_resp_rdata[7:0]};   // LB
+            3'b001: load_resp_val = {{16{dmem_resp_rdata[15]}}, dmem_resp_rdata[15:0]}; // LH
+            3'b010: load_resp_val = dmem_resp_rdata;                                    // LW
+            3'b100: load_resp_val = {24'b0, dmem_resp_rdata[7:0]};                      // LBU
+            3'b101: load_resp_val = {16'b0, dmem_resp_rdata[15:0]};                     // LHU
+            default:  load_resp_val = dmem_resp_rdata;
+        endcase
+    end
+
     // ---------------- Writeback ----------------
+    // Single always_ff block: all regfile writes with deterministic priority:
+    //   1. ALU direct writeback (newest instruction) — wins same-reg conflict
+    //   2. Load response (older instruction)
+    //   3. RoCC response (older instruction)
+    // Branches write back nothing; JAL/JALR return address = ex_pc + 4.
     always_ff @(posedge clk) begin
         if (reset) begin
             for (int i = 0; i < 32; i++) regfile[i] <= '0;
         end else begin
-            if (mem_rd_we && mem_rd_addr != 5'd0)
-                regfile[mem_rd_addr] <= mem_rd_val;
+            if (ex_valid && !ex_is_load && !ex_is_store && !ex_is_branch && ex_rd != 5'd0)
+                regfile[ex_rd] <= ex_is_jal || ex_is_jalr ? ex_pc + 32'd4 : ex_alu_out;
+            if (dmem_resp_valid && pend_rd != 5'd0 &&
+                !(ex_valid && !ex_is_load && !ex_is_store && !ex_is_branch && ex_rd != 5'd0 &&
+                  ex_rd == pend_rd) &&
+                !(last_alu_wb_we && last_alu_wb_rd == pend_rd))
+                regfile[pend_rd] <= load_resp_val;
+            if (rocc_resp_valid && rocc_resp_rd != 5'd0 &&
+                !(ex_valid && !ex_is_load && !ex_is_store && !ex_is_branch && ex_rd != 5'd0 &&
+                  ex_rd == rocc_resp_rd) &&
+                !(dmem_resp_valid && pend_rd != 5'd0 && pend_rd == rocc_resp_rd) &&
+                !(last_alu_wb_we && last_alu_wb_rd == rocc_resp_rd))
+                regfile[rocc_resp_rd] <= rocc_resp_data;
         end
     end
 
@@ -429,9 +542,38 @@ module rv32im_core #(
     assign top_alu_a        = alu_a;
     assign top_alu_b        = alu_b;
     assign top_alu_sum      = alu_sum;
-    assign top_mem_rd_we    = mem_rd_we;
-    assign top_mem_rd_addr  = mem_rd_addr;
-    assign top_mem_rd_val   = mem_rd_val;
+    // ---------------- Observability ----------------
+    // Compute actual writeback enables (accounting for ALU suppression).
+    logic mem_wb_we, ex_wb_we;
+    logic [4:0] mem_wb_addr;
+    logic [XLEN-1:0] mem_wb_val;
+    always_comb begin
+        ex_wb_we  = ex_valid && !ex_is_load && !ex_is_store && !ex_is_branch && (ex_rd != 5'd0);
+        mem_wb_we = 1'b0;
+        mem_wb_addr = '0;
+        mem_wb_val = '0;
+        if (dmem_resp_valid && pend_rd != 5'd0 &&
+            !(ex_wb_we && ex_rd == pend_rd) &&
+            !(last_alu_wb_we && last_alu_wb_rd == pend_rd)) begin
+            mem_wb_we   = 1'b1;
+            mem_wb_addr = pend_rd;
+            mem_wb_val  = load_resp_val;
+        end else if (rocc_resp_valid && rocc_resp_rd != 5'd0 &&
+                     !(ex_wb_we && ex_rd == rocc_resp_rd) &&
+                     !(dmem_resp_valid && pend_rd != 5'd0 && pend_rd == rocc_resp_rd) &&
+                     !(last_alu_wb_we && last_alu_wb_rd == rocc_resp_rd)) begin
+            mem_wb_we   = 1'b1;
+            mem_wb_addr = rocc_resp_rd;
+            mem_wb_val  = rocc_resp_data;
+        end
+        top_mem_rd_we   = mem_wb_we;
+        top_mem_rd_addr = mem_wb_addr;
+        top_mem_rd_val  = mem_wb_val;
+        top_ex_wb_we    = ex_wb_we;
+        top_ex_wb_rd    = ex_rd;
+        top_ex_wb_val   = (ex_is_jal || ex_is_jalr) ? (ex_pc + 32'd4) : ex_alu_out;
+    end
+
     assign top_ex_opcode    = ex_opcode;
     assign top_id_instr     = id_instr;
     assign top_ex_instr     = {ex_opcode, ex_funct7, ex_rs2, ex_rs1, ex_funct3, ex_rd};
@@ -441,9 +583,20 @@ module rv32im_core #(
 
     // ---------------- Data memory ----------------
     logic ex_is_load, ex_is_store;
+    logic dmem_outstanding;   // a dmem request is awaiting its response
+    always_ff @(posedge clk) begin
+        if (reset) begin
+            dmem_outstanding <= 1'b0;
+        end else begin
+            if (dmem_req_valid && dmem_req_ready && ex_is_load)
+                dmem_outstanding <= 1'b1;
+            if (dmem_resp_valid)
+                dmem_outstanding <= 1'b0;
+        end
+    end
     assign ex_is_load  = (ex_opcode == 7'b0000011);
     assign ex_is_store = (ex_opcode == 7'b0100011);
-    assign dmem_req_valid  = ex_valid && (ex_is_load || ex_is_store) && !cmd_pending;
+    assign dmem_req_valid  = ex_valid && (ex_is_load || ex_is_store) && !dmem_outstanding && !cmd_pending;
     assign dmem_req_addr   = alu_sum;
     assign dmem_req_wen    = ex_valid && ex_is_store;
     assign dmem_req_wdata  = ex_rs2_val;
@@ -454,9 +607,20 @@ module rv32im_core #(
         if (reset) begin
             mcycle <= '0; minstret <= '0;
         end else begin
-            mcycle <= mcycle + 1'b1;
-            if (ex_valid && !cmd_pending)
-                minstret <= minstret + 1'b1;
+            // CSR writes to a counter half take priority over that cycle's increment.
+            if (csr_we && ex_csr_addr == 12'hB00)
+                mcycle[31:0] <= csr_new_val;
+            else if (csr_we && ex_csr_addr == 12'hB80)
+                mcycle[63:32] <= csr_new_val;
+            else
+                mcycle <= mcycle + 64'd1;
+
+            if (csr_we && ex_csr_addr == 12'hB02)
+                minstret[31:0] <= csr_new_val;
+            else if (csr_we && ex_csr_addr == 12'hB82)
+                minstret[63:32] <= csr_new_val;
+            else if (ex_valid && !cmd_pending)
+                minstret <= minstret + 64'd1;
         end
     end
 

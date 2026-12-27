@@ -1,0 +1,11 @@
+ALU-ADD :: FAIL=1447 :: FIRST=FAIL L1 ADD 0,1 :: regs mismatch {2: (1, 4294967295)}
+BEQ-inverted :: FAIL=121 :: FIRST=FAIL L3 beq taken :: regs mismatch {3: (0, 99)}
+BNE-inverted :: FAIL=118 :: FIRST=FAIL L3 bne taken :: regs mismatch {3: (0, 99)}
+BLT-inverted :: FAIL=126 :: FIRST=FAIL L3 blt signed taken :: regs mismatch {3: (0, 99)}
+BGE-inverted :: FAIL=126 :: FIRST=FAIL L3 bge taken :: regs mismatch {3: (0, 99)}
+BLTU-inverted :: FAIL=134 :: FIRST=FAIL L3 bltu taken :: regs mismatch {3: (0, 99)}
+BGEU-inverted :: FAIL=115 :: FIRST=FAIL L3 bgeu taken :: regs mismatch {3: (99, 0)}
+CSR-mcycle :: FAIL=1 :: FIRST=FAIL L6 mcycle delta :: {1: 6, 2: 8} (8, 1)
+JAL-JALR :: FAIL=2 :: FIRST=FAIL L3 jal :: regs mismatch {1: (4, 0)}
+LB-to-LW :: FAIL=1 :: FIRST=FAIL L2 sb/lb sign :: regs mismatch {3: (4294967295, 255)}
+store-sz :: FAIL=4 :: FIRST=FAIL L2 sb/lb sign :: mem mismatch {251: (255, 4294967295)}
