@@ -2,8 +2,8 @@
 ## Run info
 - Start time: 2026-12-25 (Phase 0)
 - Host: Arch Linux, 7 GB RAM
-- Current phase/step: Phase 6 DONE (top-level integration: core + accelerator + shared memory, all lint clean, tb_top.cpp PASS mem[0]=42); starting Phase 7 (firmware/driver, cycle-counter speedup measurement).
-- Last commit hash: 52667c1
+- Current phase/step: Phase 7 IN-PROGRESS — host core verification complete (1464/1464 core tests, 11/11 mutations detected, CSRs implemented, 0 lint warnings); next: driver header, bare-metal runtime, cycle-counter proof, accelerated + scalar firmware, end-to-end evaluation.
+- Last commit hash: 85b4532
 - Git state: clean working tree
 
 ## Environment (tool -> found / version / path / MISSING)
@@ -53,8 +53,8 @@ phase | status | commit | tag
 3 | PASS | - | phase-3-pass
 4 | PASS | 652c032 | phase-4-pass
 5 | PASS | 52667c1 | phase-5-pass
-6 | PASS | - | phase-6-pass
-7 | TODO | - | -
+6 | PASS | 5fb3462 | phase-6-pass
+7 | IN-PROGRESS (core tests PASS) | 85b4532 | phase-7-core-tests-pass
 8 | TODO | - | -
 9 | TODO | - | -
 
@@ -127,11 +127,44 @@ Measured output: verilator -Wall 0 warnings (lint clean); tb_top_accelerator: te
 Errors: pipeline off-by-one (pp_out latency) required pp_col1/pp_col2 column tracking; exec_col width fixed to $clog2(ARRAY_N) bits; cmd_ready gating on all_consumed fixed to not block at reset.
 Commit: Phase 3 commit (with mac_array fix)
 
+### Phase 7 step 1: host core regression, control-flow fix, CSRs (committed 85b4532, tag phase-7-core-tests-pass)
+Goal: verify rv32im_core against an independent Python RV32IM reference with directed + random tests; fix all failures; add CSRs required by Tier B and Phase 7 cycle-counter proof.
+Commands: `verilator --lint-only -Wall rtl/rv32im_core.sv`; `python3 sim/run_core_tests.py`; `python3 sim/run_mutations.py`; `verilator --lint-only -Wall rtl/*.sv --top-module top`.
+Measured output:
+- Core lint 0 warnings; full top lint 0 warnings.
+- Core regression: SUMMARY passed=1464 failed=0. Inventory: L1 ALU/edge values 425; L2 load/store 8; L3 branches/jal/jalr/loop 18; L4 hazards/same-rd conflicts 7; L6 CSR 6; L5 random programs 1000 (seed 20261227). Independent reference sim/ref_rv32im.py; 2-cycle+/latency harness sim/core_harness.cpp; clean halt enforced.
+- Mutation checks: 11/11 detected (see table below); logs/mut_*.log and logs/mutation_results.txt.
+- Integrated Phase 6 testbench rebuilt: PASS mem[0]=42.
+Bugs fixed:
+- Branch/JAL/JALR did not flush wrong-path instructions from IF/ID: squash now blocks IF capture on ctrl flow and inserts an EX bubble via ID->EX squash (ex_valid=0/nop). Previously skipped instructions executed.
+- if_pc tracked fetch PC so JAL/JALR return address = ex_pc+4 and branch targets use the correct PC.
+- Load-use stall, single outstanding dmem request, pending rd/funct3 latch, deterministic writeback priority with last_alu_wb suppression verified by L4 same-register tests.
+- Removed dead load_resp_done signal (was UNUSEDSIGNAL lint warning).
+- Added Zicsr decode (CSRRW/CSRRS/CSRRC + immediate forms) for mcycle/mcycleh/minstret/minstreth; 64-bit counters; CSR writes suppress that cycle's increment; rd returns old CSR value. L6 checks exact consecutive-read deltas and write/set/clear semantics.
+- Harness fixes: drive inputs then eval before capturing combinational outputs; drain cancels if branch redirects back into program; bounds-checked unified byte memory; load response 1 cycle after request.
+- Test-side fixes (not weakening): reference model memory now includes program words (unified memory); L2/L4 tests use data base 1024 to avoid self-modifying program region; L3 branches use offset 8 (offset 4 was vacuous skip-to-next); random branches are forward-only (2-cycle infinite loops removed) with seeded generator; added finite backward-branch loop test.
+Commit: 85b4532 (tag phase-7-core-tests-pass)
+
 ## Mutation checks
 - mac_pe: injected bug = flip overflow comparison `sum_wide > INT32_MAX_33` to `> INT32_MIN_33`; testbench FAIL (272108 errors); reverted -> ALL PASS (210013 tests).
 - mac_array: injected bug = flip column reduction `+` to `-`; testbench FAIL (813400 errors); reverted -> ALL PASS (210010 tests).
 - post_process: injected bug = saturation threshold 127->50; testbench FAIL (137 errors); reverted -> ALL PASS (10014 tests).
 - scratchpad: injected bug = bank0 write bitwise-invert `~wdata`; testbench FAIL (5665 errors); reverted -> ALL PASS (11439 tests).
+- rv32im_core (sim/run_mutations.py, baseline 1464/1464 PASS, all reverted and re-verified):
+
+| Mutation | Failing tests | First failure |
+|---|---:|---|
+| ALU-ADD | 1447 | L1 ADD 0,1 |
+| BEQ-inverted | 121 | L3 beq taken |
+| BNE-inverted | 118 | L3 bne taken |
+| BLT-inverted | 126 | L3 blt signed taken |
+| BGE-inverted | 126 | L3 bge taken |
+| BLTU-inverted | 134 | L3 bltu taken |
+| BGEU-inverted | 115 | L3 bgeu taken |
+| CSR-mcycle | 1 | L6 mcycle delta |
+| JAL-JALR | 2 | L3 jal |
+| LB-to-LW | 1 | L2 sb/lb sign |
+| store-sz | 4 | L2 sb/lb sign |
 
 ## Measurements
 (none yet)
