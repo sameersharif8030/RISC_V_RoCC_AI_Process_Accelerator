@@ -10,15 +10,15 @@ tie-break lower cross-entropy then smaller shifts).
 
 ## Accuracy (full official 10,000-image test set)
 
-| MNIST | 10000 | 0.8676 | 0.8653 | 13 | 6 | maxabs | 0.0000 | 0.0000 | 0.9875 |
-| FMNIST | 10000 | 0.6938 | 0.6905 | 13 | 9 | maxabs | 0.0000 | 0.0000 | 0.9120 |
-| KMNIST | 10000 | 0.6196 | 0.6177 | 13 | 6 | maxabs | 0.0000 | 0.0002 | 0.9711 |
+| MNIST | 10000 | 0.9571 | 0.9576 | 12 | 6 | maxabs | 0.0000 | 0.0000 | 0.9892 |
+| FMNIST | 10000 | 0.8596 | 0.8561 | 12 | 5 | maxabs | 0.0000 | 0.0015 | 0.9821 |
+| KMNIST | 10000 | 0.7817 | 0.7776 | 12 | 7 | maxabs | 0.0000 | 0.0000 | 0.9688 |
 
 | Dataset | Legacy (buggy B2q) | New quant | Δ vs legacy | Float | Δ vs float |
 |---------|-------------------|-----------|-------------|-------|------------|
-| MNIST   | 0.8448 | 0.8653 | +0.0205 | 0.8676 | -0.0023 |
-| FMNIST  | 0.5807 | 0.6905 | +0.1098 | 0.6938 | -0.0033 |
-| KMNIST  | 0.5894 | 0.6177 | +0.0283 | 0.6196 | -0.0019 |
+| MNIST   | 0.8448 | 0.9576 | +0.1128 | 0.9571 | +0.0005 |
+| FMNIST  | 0.5807 | 0.8561 | +0.2754 | 0.8596 | -0.0035 |
+| KMNIST  | 0.5894 | 0.7776 | +0.1882 | 0.7817 | -0.0041 |
 
 The FMNIST outlier (legacy 0.5807 vs float 0.6938) is resolved: new quant
 0.6905 vs float 0.6938 (Δ 0.0033). Root cause: layer-2 bias must scale by the

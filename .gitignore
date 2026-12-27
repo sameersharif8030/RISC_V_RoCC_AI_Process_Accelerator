@@ -29,3 +29,12 @@ __pycache__/
 obj_dir_top/
 obj_dir_core/
 obj_dir*/
+
+# Generated data — regenerate via `make` (train/eval/synth/fw/report).
+results/phase4/testdata/
+results/phase4/params/
+results/phase4/float_params/
+results/phase4/metrics.json
+results/phase4/quant_study.json
+results/phase6/
+fw/build/

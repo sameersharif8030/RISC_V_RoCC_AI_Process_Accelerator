@@ -1,16 +1,24 @@
 # Specification
 
-## Commands (custom-0 RoCC)
+## Commands (custom-0 RoCC, opcode 0x0B)
 
-| funct7 | funct3 | rd | rs1 | rs2 | Meaning |
-|--------|--------|----|-----|-----|---------|
-| 0x06   | 0b110  | cfg_idx | cfg_val | - | write CFG[cfg_idx] |
-| 0x07   | 0b110  | - | - | - | run inference (DMA inputs, resident weights) |
-| 0x08   | 0b110  | - | - | - | run inference + reload weights |
+| funct7 | funct3 (xd,xs1,xs2) | rd | rs1 | rs2 | Meaning |
+|--------|---------------------|----|-----|-----|---------|
+| 0x00   | 0b011               | -  | cfg_idx | cfg_val | write CFG[cfg_idx] |
+| 0x01   | 0b011               | -  | mem_addr | {len[31:16], spad_dst[15:0]} | LD_W: DMA weights mem->SPAD |
+| 0x02   | 0b011               | -  | mem_addr | {len[31:16], spad_dst[15:0]} | LD_A: DMA activations mem->SPAD |
+| 0x03   | 0b011               | -  | in_spad | {w_spad[31:16], out_spad[15:0]} | EXEC: run inference |
+| 0x04   | 0b110               | rd | col_idx | - | READ: read output column col_idx |
+| 0x05   | 0b011               | -  | col_idx | bias | BIAS_WR: write bias[col_idx] |
+| 0x06   | 0b110               | rd | perf_idx | - | PERF_RD: read perf counter perf_idx |
 
-CFG[0..10] r/w, CFG[11..14] reserved, CFG[15] clears sticky error,
-CFG[5] active shift, CFG[6] alternate slot. Rejected command sets sticky error,
-no state change, no response. Accepted command always responds.
+funct3 = {xd, xs1, xs2} operand-valid flags, validated per command.
+CFG[0..15]: 0 input_base, 1 weight_base, 2 output_base, 3 K, 4 N,
+5 active post-process shift, 6 alternate shift slot, 7..10 software/reserved,
+11..14 reserved (read 0), 15 sticky error (write any value to clear).
+Rejected command sets sticky error, no state change, no response. Accepted
+command always responds. DMA addresses must be word-aligned; DMA length must
+fit the scratchpad; EXEC K and N must be nonzero (0/0 is a safe no-op).
 
 ## Quantization (Phase 4)
 

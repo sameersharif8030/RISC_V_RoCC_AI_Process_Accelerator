@@ -92,13 +92,21 @@ def train(
     X: np.ndarray,
     y: np.ndarray,
     H: int = 16,
-    epochs: int = 50,
-    lr: float = 0.4,
-    lr_decay: float = 0.975,
+    epochs: int = 200,
+    lr: float = 0.01,
+    lr_decay: float = 0.985,
     l2: float = 1e-4,
+    batch_size: int = 256,
+    beta1: float = 0.9,
+    beta2: float = 0.999,
+    eps: float = 1e-8,
     seed: int = SEED,
 ) -> tuple[np.ndarray, np.ndarray, np.ndarray, np.ndarray]:
-    """Deterministic 2-layer MLP training with cross-entropy loss."""
+    """Deterministic mini-batch Adam training with cross-entropy loss.
+
+    Adam (beta1/beta2 bias-corrected) with mini-batches of 256, 200 epochs,
+    lr decay 0.985/epoch and L2 1e-4. Reproducible given SEED.
+    """
     n, d = X.shape
     K = 10
     rng2 = np.random.default_rng(seed)
@@ -108,24 +116,47 @@ def train(
     b2 = np.zeros(K, dtype=np.float64)
     Y = np.eye(K)[y.astype(int)]
 
+    mW1 = np.zeros_like(W1)
+    vW1 = np.zeros_like(W1)
+    mb1 = np.zeros_like(b1)
+    vb1 = np.zeros_like(b1)
+    mW2 = np.zeros_like(W2)
+    vW2 = np.zeros_like(W2)
+    mb2 = np.zeros_like(b2)
+    vb2 = np.zeros_like(b2)
+    t = 0
+
     for _ep in range(epochs):
-        z1 = X @ W1 + b1
-        a1 = relu(z1)
-        z2 = a1 @ W2 + b2
-        z2s = z2 - z2.max(axis=1, keepdims=True)
-        e = np.exp(z2s)
-        p = e / e.sum(axis=1, keepdims=True)
-        dz2 = (p - Y) / n
-        dW2 = a1.T @ dz2 + 2 * l2 * W2
-        db2 = dz2.sum(axis=0)
-        da1 = dz2 @ W2.T
-        dz1 = da1 * relu_grad(z1)
-        dW1 = X.T @ dz1 + 2 * l2 * W1
-        db1 = dz1.sum(axis=0)
-        W1 -= lr * dW1
-        b1 -= lr * db1
-        W2 -= lr * dW2
-        b2 -= lr * db2
+        perm = rng2.permutation(n)
+        for i in range(0, n, batch_size):
+            idx = perm[i : i + batch_size]
+            xb = X[idx]
+            yb = Y[idx]
+            z1 = xb @ W1 + b1
+            a1 = relu(z1)
+            z2 = a1 @ W2 + b2
+            z2s = z2 - z2.max(axis=1, keepdims=True)
+            e = np.exp(z2s)
+            p = e / e.sum(axis=1, keepdims=True)
+            dz2 = (p - yb) / len(xb)
+            dW2 = a1.T @ dz2 + 2 * l2 * W2
+            db2 = dz2.sum(axis=0)
+            da1 = dz2 @ W2.T
+            dz1 = da1 * relu_grad(z1)
+            dW1 = xb.T @ dz1 + 2 * l2 * W1
+            db1 = dz1.sum(axis=0)
+
+            grads = [dW1, db1, dW2, db2]
+            ms = [mW1, mb1, mW2, mb2]
+            vs = [vW1, vb1, vW2, vb2]
+            ws = [W1, b1, W2, b2]
+            t += 1
+            for g, m, v, w in zip(grads, ms, vs, ws):
+                m[:] = beta1 * m + (1.0 - beta1) * g
+                v[:] = beta2 * v + (1.0 - beta2) * (g * g)
+                mc = m / (1.0 - beta1**t)
+                vc = v / (1.0 - beta2**t)
+                w -= lr * mc / (np.sqrt(vc) + eps)
         lr *= lr_decay
     return W1, b1, W2, b2
 

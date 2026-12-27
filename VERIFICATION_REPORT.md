@@ -29,8 +29,8 @@ expected values. 0-latency and random-latency runs identical.
 ## End-to-end (Phase 6)
 
 All 24 jobs bit-exact; full 10,000-image accelerated runs per dataset:
-| MNIST | 10000 | 10000/10000 | 0.8653 | 14193.46 | 2982.0 | 796.0 | 0.0 | 0.8951 | 994.0 |
-| FMNIST | 10000 | 10000/10000 | 0.6905 | 14193.64 | 2982.0 | 796.0 | 0.0 | 0.8950 | 994.0 |
-| KMNIST | 10000 | 10000/10000 | 0.6177 | 14193.10 | 2982.0 | 796.0 | 0.0 | 0.8951 | 994.0 |
+| MNIST | 10000 | 10000/10000 | 0.9576 | 14193.47 | 2982.0 | 796.0 | 0.0 | 0.8951 | 994.0 |
+| FMNIST | 10000 | 10000/10000 | 0.8561 | 14193.25 | 2982.0 | 796.0 | 0.0 | 0.8951 | 994.0 |
+| KMNIST | 10000 | 10000/10000 | 0.7776 | 14193.33 | 2982.0 | 796.0 | 0.0 | 0.8951 | 994.0 |
 
 Mutation result logs: logs/mutation_results.txt, logs/mutation_accel_results.txt.

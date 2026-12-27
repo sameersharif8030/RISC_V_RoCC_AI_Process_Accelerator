@@ -31,15 +31,15 @@ copies so Yosys can elaborate; the committed RTL under `rtl/` is untouched.
 
 Proxy results (local count, excluding submodules):
 
-| Module | Cells | FFs | Latches | Memories | Longest topological path (levels) | Log |
-|--------|-------|-----|---------|----------|-----------------------------------|-----|
-| mac_pe | 1958 | 32 `$_SDFFE_PP0P_` | 0 | — | 165 | `results/phase7/synth_mac_pe.stat` |
-| mac_array | 34127 | 640 `$_SDFFE_PP0P_` | 0 | — | 287 | `results/phase7/synth_mac_array.stat` |
-| post_process | 969 | 9 `$_SDFFE_PP0P_` | 0 | — | 79 | `results/phase7/synth_post_process.stat` |
-| scratchpad | 1343 | 32 `$_SDFF_PP0_` | 0 | 2 (32768 mem bits) | 3 | `results/phase7/synth_scratchpad.stat` |
-| top_accelerator | 54212 | 1183 FFs | 0 | 7 (132864 mem bits) | 756 | `results/phase7/synth_top_accelerator.stat` |
-| rv32im_core | 39403 | 471 FFs | 0 | 1 (1024 mem bits) | 2393 | `results/phase7/synth_rv32im_core.stat` |
-| top (full SoC) | 94676 | 1708 FFs | 0 | 9 (396032 mem bits) | 2817 | `results/phase7/synth_top.stat` |
+| Module | Cells | Flip-flops | Latches | Memory bits | Longest topological path (levels) | Log |
+|--------|-------|------------|---------|-------------|-----------------------------------|-----|
+| mac_pe | 1958 | 32 | 0 | 0 | 165 | `results/phase7/synth_mac_pe.stat` |
+| mac_array | 34127 | 640 | 0 | 0 | 287 | `results/phase7/synth_mac_array.stat` |
+| post_process | 969 | 9 | 0 | 0 | 79 | `results/phase7/synth_post_process.stat` |
+| scratchpad | 1343 | 32 | 0 | 32768 | 3 | `results/phase7/synth_scratchpad.stat` |
+| top_accelerator | 54212 | 1183 | 0 | 132864 | 756 | `results/phase7/synth_top_accelerator.stat` |
+| rv32im_core | 39403 | 472 | 0 | 1024 | 2393 | `results/phase7/synth_rv32im_core.stat` |
+| top (full SoC) | 94676 | 1769 | 0 | 396032 | 2817 | `results/phase7/synth_top.stat` |
 
 Full synthesis logs: `results/phase7/synth_full_*.log`.
 

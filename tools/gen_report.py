@@ -110,23 +110,35 @@ def ppa_table() -> str:
     for top in ("mac_pe", "mac_array", "post_process", "scratchpad",
                 "top_accelerator", "rv32im_core", "top"):
         stat = STATS7.get(top, "")
-        cells = ff = "0"
+        cells = ff = latch = mem_bits = "0"
         for line in stat.splitlines():
             s = line.strip()
             if s.endswith(" cells"):
                 cells = s.split()[0]
-        ff_total = 0
+        ff_total = latch_total = 0
         for line in stat.splitlines():
             parts = line.split()
-            if len(parts) == 2 and (parts[1].startswith("$_SDFF") or parts[1].startswith("$_DFF")):
+            if len(parts) == 2:
+                name = parts[1]
                 try:
-                    ff_total += int(parts[0])
+                    val = int(parts[0])
                 except ValueError:
-                    pass
+                    continue
+                if name.startswith(("$_SDFF", "$_DFF")):
+                    ff_total += val
+                elif name.startswith("$dlatch") or name == "$_DLATCH_":
+                    latch_total += val
         if ff_total:
             ff = str(ff_total)
+        if latch_total:
+            latch = str(latch_total)
+        for line in stat.splitlines():
+            s = line.strip()
+            if s.endswith(" memory bits"):
+                mem_bits = s.split()[0]
         ltp = load_phase7_ltp(top)
-        rows.append(f"| {top} | {cells} | {ff} | 0 | — | {ltp} |")
+        # Scratchpad storage (memory bits) is part of the cell/count story.
+        rows.append(f"| {top} | {cells} | {ff} | {latch} | {mem_bits} | {ltp} |")
     return "\n".join(rows)
 
 
@@ -246,17 +258,25 @@ grid search. See results/phase4/quant_study.json.
 def write_spec() -> None:
     doc = """# Specification
 
-## Commands (custom-0 RoCC)
+## Commands (custom-0 RoCC, opcode 0x0B)
 
-| funct7 | funct3 | rd | rs1 | rs2 | Meaning |
-|--------|--------|----|-----|-----|---------|
-| 0x06   | 0b110  | cfg_idx | cfg_val | - | write CFG[cfg_idx] |
-| 0x07   | 0b110  | - | - | - | run inference (DMA inputs, resident weights) |
-| 0x08   | 0b110  | - | - | - | run inference + reload weights |
+| funct7 | funct3 (xd,xs1,xs2) | rd | rs1 | rs2 | Meaning |
+|--------|---------------------|----|-----|-----|---------|
+| 0x00   | 0b011               | -  | cfg_idx | cfg_val | write CFG[cfg_idx] |
+| 0x01   | 0b011               | -  | mem_addr | {len[31:16], spad_dst[15:0]} | LD_W: DMA weights mem->SPAD |
+| 0x02   | 0b011               | -  | mem_addr | {len[31:16], spad_dst[15:0]} | LD_A: DMA activations mem->SPAD |
+| 0x03   | 0b011               | -  | in_spad | {w_spad[31:16], out_spad[15:0]} | EXEC: run inference |
+| 0x04   | 0b110               | rd | col_idx | - | READ: read output column col_idx |
+| 0x05   | 0b011               | -  | col_idx | bias | BIAS_WR: write bias[col_idx] |
+| 0x06   | 0b110               | rd | perf_idx | - | PERF_RD: read perf counter perf_idx |
 
-CFG[0..10] r/w, CFG[11..14] reserved, CFG[15] clears sticky error,
-CFG[5] active shift, CFG[6] alternate slot. Rejected command sets sticky error,
-no state change, no response. Accepted command always responds.
+funct3 = {xd, xs1, xs2} operand-valid flags, validated per command.
+CFG[0..15]: 0 input_base, 1 weight_base, 2 output_base, 3 K, 4 N,
+5 active post-process shift, 6 alternate shift slot, 7..10 software/reserved,
+11..14 reserved (read 0), 15 sticky error (write any value to clear).
+Rejected command sets sticky error, no state change, no response. Accepted
+command always responds. DMA addresses must be word-aligned; DMA length must
+fit the scratchpad; EXEC K and N must be nonzero (0/0 is a safe no-op).
 
 ## Quantization (Phase 4)
 
@@ -383,9 +403,24 @@ resident weights save ~2382 DMA words/sample.
 
 ## Conclusion
 
-MACs/cycle end-to-end ≈ 0.895, zero stall cycles, accelerator is memory-DMA
-bound rather than compute bound. Speedup degrades gracefully with memory
-latency (7.92x @lat1 → 6.57x @lat50).
+Per-sample breakdown (latency 1, resident weights): total ≈ 14193
+cycles/sample, of which DMA ≈ 2982 (22%), MAC ≈ 796 (6%), and
+FSM/control/other ≈ 9649 (72%). The accelerator is **FSM-overhead bound** rather
+than memory bound: every output group of 4 columns pays fixed per-tile overhead
+(LD_IN → CAP_IN → LD_W ×4 → CAP_W → MAC_LOAD → MAC_RUN → NEXT → PP ×4 → WRITE)
+plus per-command handshake latency, so the 4-lane MAC array is starved by
+control rather than by memory bandwidth. Zero stall cycles confirms memory is
+not the bottleneck. MACs/cycle end-to-end ≈ 0.895. Speedup degrades gracefully
+with memory latency (7.92x @lat1 → 6.57x @lat50) because DMA waits grow with
+latency while FSM overhead is fixed.
+
+## Baseline cycles/MAC
+
+A scalar RV32IM reference implementation of the same 784→16→10 MLP takes
+≈112390 cycles/sample at latency 1, i.e. ≈14.23 cycles/MAC (12704 MACs/sample).
+The accelerator does 796 MACs/sample in 796 MAC cycles but ≈14193 total
+cycles/sample, so its effective cycles/MAC ≈ 1.12 — a ~12.7x improvement over
+scalar — limited by FSM/control overhead, not by the MAC array itself.
 """
     (REPO / "PERFORMANCE_REPORT.md").write_text(doc)
 
@@ -411,8 +446,8 @@ Evidence: results/phase7/ppa_attempt_0[1-3]*.log
 logic-proxy numbers only — not convertible to mm²/mW/fmax without a standard
 cell library.
 
-| Module | Cells | Latches | Memories | Longest path (levels) |
-|--------|-------|---------|----------|----------------------|
+| Module | Cells | Flip-flops | Latches | Memory bits | Longest path (levels) |
+|--------|-------|------------|---------|-------------|----------------------|
 {ppa_table()}
 
 Full logs: results/phase7/synth_full_*.log. See docs/PHYSICAL_DESIGN.md for the
