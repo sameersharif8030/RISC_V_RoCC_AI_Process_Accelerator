@@ -2,26 +2,31 @@
 //
 // Host interface (RoCC-style):
 //   cmd  : host -> accel (command + operands)
-//   resp : accel  -> host (response data + rd), handshaked with resp_ready
-//   mem  : DMA read/write port to host memory
+//   resp : accel -> host (response data + rd), handshaked with resp_ready
+//   mem  : DMA read port to host memory (word-aligned, one outstanding read)
 //
 // Commands (funct7): CFG=0x00, LD_W=0x01, LD_A=0x02, EXEC=0x03, READ=0x04,
 //                   BIAS_WR=0x05, PERF_RD=0x06
 // funct3 = {xd, xs1, xs2} operand-valid flags (validated per command).
 //
-// Single clock, synchronous active-high reset, no CDC.
+// INT8 packing: four int8 elements per 32-bit word, little-endian byte lanes.
+//   Activation row/vector: ceil(K/4) words, element k in word k/4 lane k%4.
+//   Weight row (one output column) n: ceil(K/4) words, row-major over n.
+//   Output columns: ceil(N/4) words, element n in word n/4 lane n%4.
 //
-// Sub-modules: config regs, command decode+FSM, DMA engine, scratchpad,
-//              mac_array, post_process, perf counters, sticky error flag.
+// Scratchpad default depth is 4096 words (16 KiB) so the full 784->16->10
+// packed weights (3136 + 40 words) plus a 4-image batch fit resident.
+//
+// Single clock, synchronous active-high reset, no CDC.
 module top_accelerator #(
     parameter int ARRAY_N  = 4,
     parameter int DATA_W   = 8,
     parameter int ACC_W    = 32,
-    parameter int SPAD_DEPTH = 1024,
+    parameter int SPAD_DEPTH = 4096,
     parameter int XLEN     = 32
 ) (
     input  logic                   clk,
-    input  logic                   reset,   // active high
+    input  logic                   reset,
 
     // ---------------- RoCC command (host -> accel) ----------------
     input  logic                   cmd_valid,
@@ -47,208 +52,195 @@ module top_accelerator #(
     output logic [31:0]            mem_req_wdata,
     input  logic                   mem_resp_valid,
     input  logic [31:0]            mem_resp_rdata
-
 );
 
     localparam int SPAD_ADDR_W = $clog2(SPAD_DEPTH);
+    localparam int MAX_COLS    = 16;
 
-    // ---------------- Commands ----------------
-    localparam logic [6:0] CMD_CFG    = 7'h00;
-    localparam logic [6:0] CMD_LD_W   = 7'h01;
-    localparam logic [6:0] CMD_LD_A   = 7'h02;
-    localparam logic [6:0] CMD_EXEC   = 7'h03;
-    localparam logic [6:0] CMD_READ   = 7'h04;
-    localparam logic [6:0] CMD_BIAS_WR= 7'h05;
-    localparam logic [6:0] CMD_PERF_RD= 7'h06;
+    // This implementation packs four int8 lanes per 32-bit word and executes
+    // ARRAY_N=4 columns per output group. Guard unsupported elaboration.
+    initial begin
+        if (ARRAY_N != 4)
+            $error("top_accelerator: this build supports ARRAY_N=4");
+        if (DATA_W != 8 || ACC_W != 32)
+            $error("top_accelerator: this build supports DATA_W=8, ACC_W=32");
+        if (SPAD_ADDR_W > 16)
+            $error("top_accelerator: SPAD_ADDR_W exceeds 16-bit command fields");
+    end
 
-    // Opcode check
-    logic opcode_ok;
-    assign opcode_ok = (cmd_opcode == 7'h0B);
-    // funct3 fields
+    // ---------------- Command decode ----------------
+    localparam logic [6:0] CMD_CFG     = 7'h00;
+    localparam logic [6:0] CMD_LD_W    = 7'h01;
+    localparam logic [6:0] CMD_LD_A    = 7'h02;
+    localparam logic [6:0] CMD_EXEC    = 7'h03;
+    localparam logic [6:0] CMD_READ    = 7'h04;
+    localparam logic [6:0] CMD_BIAS_WR = 7'h05;
+    localparam logic [6:0] CMD_PERF_RD = 7'h06;
+
+    logic opcode_ok, funct7_ok, funct3_ok;
     logic xd, xs1, xs2;
     assign {xd, xs1, xs2} = cmd_funct3;
-
-    // ---------------- Config registers ----------------
-    // index: 0=input_base,1=weight_base,2=output_base,3=K,4=N,5=shift1,
-    //        6=shift2,7=tile_k,8=scratch_w,9=scratch_a,10=scratch_o,
-    //        15=status/clear (write clears error flag)
-    logic [XLEN-1:0] cfg_reg [16];
-    always_ff @(posedge clk) begin
-        if (reset) begin
-            for (int ci = 0; ci < 16; ci++) cfg_reg[ci] <= '0;
-        end
-    end
-
-    // ---------------- Sticky error flag ----------------
-    logic error_flag;
-    always_ff @(posedge clk) begin
-        if (reset)
-            error_flag <= 1'b0;
-        else if (cmd_valid && cmd_ready && cfg_reg_write && cmd_funct7==CMD_CFG && cmd_rs1==32'd15)
-            error_flag <= 1'b0;   // CFG to index 15 clears error
-        else if (error_set)
-            error_flag <= 1'b1;
-    end
-
-    // ---------------- Perf counters (saturate at 2^32-1) ----------------
-    logic [31:0] total_busy_cycles = 32'd0;
-    logic [31:0] dma_cycles        = 32'd0;
-    logic [31:0] mac_cycles        = 32'd0;
-    logic [31:0] stall_cycles      = 32'd0;
-    logic [31:0] commands_retired  = 32'd0;
-    logic [31:0] dma_words_moved   = 32'd0;
-
-    // Per-column INT32 bias (BIAS_WR writes one column per command).
-    logic signed [ACC_W-1:0] bias_reg [ARRAY_N-1:0];
-    integer bi;
-    always_ff @(posedge clk) begin
-        if (reset) begin
-            for (bi = 0; bi < ARRAY_N; bi++) bias_reg[bi] <= '0;
-        end else if (cmd_valid && cmd_ready && cmd_funct7==CMD_BIAS_WR) begin
-            if (cmd_rs1 < ARRAY_N) bias_reg[cmd_rs1] <= cmd_rs2;
-        end
-    end
-
-    // ---------------- DMA fetch engine ----------------
-    // Word-aligned, one outstanding request, handles mem_req_ready backpressure
-    // and arbitrary mem_resp_valid latency. Writes fetched words into scratchpad.
-    typedef enum logic [2:0] { DMA_IDLE, DMA_REQ, DMA_WAIT, DMA_DONE } dma_state_t;
-    dma_state_t dma_state, dma_state_n;
-
-    logic [15:0]                 dma_words_remaining;
-    logic [15:0]                 dma_spad_addr;
-    logic [31:0]                 dma_mem_addr;
+    assign opcode_ok = (cmd_opcode == 7'h0B);
+    assign funct7_ok = (cmd_funct7 <= CMD_PERF_RD);
 
     always_comb begin
-        // defaults
-        dma_state_n     = dma_state;
-        mem_req_valid   = 1'b0;
-        mem_req_addr    = 32'd0;
-        mem_req_wen     = 1'b0;
-        mem_req_wdata   = 32'd0;
-        spad_we         = 1'b0;
-        spad_addr       = '0;
-        spad_wdata      = '0;
+        unique case (cmd_funct7)
+            CMD_CFG:     funct3_ok = (xd == 1'b0 && xs1 == 1'b1 && xs2 == 1'b1);
+            CMD_LD_W:    funct3_ok = (xd == 1'b0 && xs1 == 1'b1 && xs2 == 1'b1);
+            CMD_LD_A:    funct3_ok = (xd == 1'b0 && xs1 == 1'b1 && xs2 == 1'b1);
+            CMD_EXEC:    funct3_ok = (xd == 1'b0 && xs1 == 1'b1 && xs2 == 1'b1);
+            CMD_READ:    funct3_ok = (xd == 1'b1 && xs1 == 1'b1 && xs2 == 1'b0);
+            CMD_BIAS_WR: funct3_ok = (xd == 1'b0 && xs1 == 1'b1 && xs2 == 1'b1);
+            CMD_PERF_RD: funct3_ok = (xd == 1'b1 && xs1 == 1'b1 && xs2 == 1'b0);
+            default:     funct3_ok = 1'b0;
+        endcase
+    end
 
-        unique case (dma_state)
-            DMA_IDLE: if (dma_words_remaining != 16'd0) dma_state_n = DMA_REQ;
-            DMA_REQ: begin
-                mem_req_valid = 1'b1;
-                mem_req_addr  = dma_mem_addr;
-                mem_req_wen   = 1'b0;   // read
-                if (mem_req_ready)
-                    dma_state_n = DMA_WAIT;
+    // ---------------- Config registers ----------------
+    // 0 input_base (unused by current EXEC; kept for software/readback)
+    // 1 weight_base, 2 output_base: software bookkeeping
+    // 3 K, 4 N, 5 active post-process shift (layers load this before EXEC),
+    // 6 alternate shift slot, 7..10 software/reserved, 11..14 reserved read 0,
+    // 15 status/clear error flag.
+    logic [XLEN-1:0] cfg_reg [0:15];
+
+    // ---------------- Per-column bias / outputs ----------------
+    logic signed [ACC_W-1:0] bias_reg [0:MAX_COLS-1];
+    logic signed [DATA_W-1:0] out_buf [0:MAX_COLS-1];
+    logic signed [ACC_W-1:0] raw_buf [0:MAX_COLS-1];
+
+    // ---------------- Sticky error flag / perf counters ----------------
+    logic error_flag;
+    logic [31:0] total_busy_cycles, dma_cycles, mac_cycles;
+    logic [31:0] stall_cycles, commands_retired, dma_words_moved;
+
+    function automatic logic [31:0] sat_inc(input logic [31:0] v);
+        sat_inc = (v == 32'hFFFF_FFFF) ? v : (v + 32'd1);
+    endfunction
+
+    // ---------------- Response registers ----------------
+    logic [4:0]       resp_rd_reg;
+    logic [XLEN-1:0]  resp_data_reg;
+
+    // ---------------- FSM state ----------------
+    typedef enum logic [3:0] {
+        ST_IDLE, ST_RESP,
+        ST_LD_RUN, ST_LD_WAIT,
+        ST_EX_CLEAR, ST_EX_RD_IN, ST_EX_CAP_IN,
+        ST_EX_RD_W, ST_EX_CAP_W,
+        ST_EX_MAC_LOAD, ST_EX_MAC_RUN, ST_EX_NEXT,
+        ST_EX_PP, ST_EX_WRITE
+    } state_t;
+    state_t state;
+
+    // ---------------- Captured command / state ----------------
+    logic [4:0]       cmd_rd_r;
+    logic [15:0]      dma_rem;
+    logic [15:0]      dma_spad_addr;
+    logic [31:0]      dma_mem_addr;
+    logic [SPAD_ADDR_W-1:0] ex_in_r, ex_w_r, ex_out_r;
+    logic [31:0]      ex_k_r, ex_n_r, ex_wpr_r;
+    logic [2:0]       ex_ng_r;
+    logic [2:0]       ex_group;
+    logic [1:0]       ex_wcol;
+    logic [31:0]      ex_ktile;
+    logic [31:0]      act_word;
+    logic [31:0]      w_word [0:3];
+    logic [2:0]       pp_col;
+    logic [1:0]       cap_col;
+    logic             pending_pp;
+
+    // ---------------- Validation / decode combinational ----------------
+    logic cmd_base_ok, cmd_range_ok, cmd_ok, cmd_accept, cmd_reject;
+    logic [31:0] kcfg, ncfg, wpr_c, ng32;
+    logic [63:0] in_end, w_end, out_end, w_words_c;
+    logic [2:0]  ng_c;
+    logic [31:0] ld_len_c, ld_dst_c, ex_waddr_c, ex_oaddr_c;
+    logic [31:0] ld_dst_end_c;
+
+    always_comb begin
+        kcfg     = cfg_reg[3];
+        ncfg     = cfg_reg[4];
+        wpr_c    = (kcfg + 32'd3) >> 2;
+        ng32     = (ncfg + 32'd3) >> 2;
+        ng_c     = ng32[2:0];
+        ld_len_c = {16'd0, cmd_rs2[31:16]};
+        ld_dst_c = {16'd0, cmd_rs2[15:0]};
+        ld_dst_end_c = ld_dst_c + ld_len_c;
+        ex_waddr_c = {16'd0, cmd_rs2[31:16]};
+        ex_oaddr_c = {16'd0, cmd_rs2[15:0]};
+        w_words_c = {32'd0, ncfg} * {32'd0, wpr_c};
+        in_end    = {32'd0, cmd_rs1} + {32'd0, wpr_c};
+        w_end     = {32'd0, ex_waddr_c} + w_words_c;
+        out_end   = {32'd0, ex_oaddr_c} + {32'd0, ng32};
+        cmd_base_ok  = opcode_ok && funct7_ok && funct3_ok;
+        cmd_range_ok = 1'b0;
+
+        unique case (cmd_funct7)
+            CMD_CFG: begin
+                cmd_range_ok = (cmd_rs1 < 32'd16);
             end
-            DMA_WAIT: begin
-                if (mem_resp_valid) begin
-                    spad_we     = 1'b1;
-                    spad_addr   = dma_spad_addr[SPAD_ADDR_W-1:0];
-                    spad_wdata  = mem_resp_rdata;
-                    if (dma_words_remaining == 16'd1)
-                        dma_state_n = DMA_DONE;
-                    else
-                        dma_state_n = DMA_REQ;
+            CMD_LD_W, CMD_LD_A: begin
+                if (ld_len_c == 32'd0) begin
+                    cmd_range_ok = 1'b1;  // zero-length DMA is a safe no-op
+                end else if (cmd_rs1[1:0] != 2'b00) begin
+                    cmd_range_ok = 1'b0;  // memory address must be word-aligned
+                end else if ((ld_dst_c < SPAD_DEPTH) && (ld_len_c <= SPAD_DEPTH) &&
+                             (ld_dst_end_c <= SPAD_DEPTH)) begin
+                    cmd_range_ok = 1'b1;
+                end else begin
+                    cmd_range_ok = 1'b0;
                 end
             end
-            DMA_DONE: begin dma_state_n = DMA_IDLE; end
-            default: dma_state_n = DMA_IDLE;
+            CMD_EXEC: begin
+                if (kcfg == 32'd0 || ncfg == 32'd0) begin
+                    // k_len==0 / N==0 defined safe no-op
+                    cmd_range_ok = 1'b1;
+                end else if (kcfg > (SPAD_DEPTH * 4) || ncfg > MAX_COLS) begin
+                    cmd_range_ok = 1'b0;
+                end else begin
+                    cmd_range_ok = (cmd_rs1 < SPAD_DEPTH) &&
+                                   (ex_waddr_c < SPAD_DEPTH) &&
+                                   (ex_oaddr_c < SPAD_DEPTH) &&
+                                   (in_end   <= 64'(SPAD_DEPTH)) &&
+                                   (w_end    <= 64'(SPAD_DEPTH)) &&
+                                   (out_end  <= 64'(SPAD_DEPTH));
+                end
+            end
+            CMD_READ: begin
+                cmd_range_ok = (cmd_rs1[31:5] == 27'd0) &&
+                               (ncfg != 32'd0) && (ncfg <= MAX_COLS) &&
+                               ({28'd0, cmd_rs1[3:0]} < ncfg);
+            end
+            CMD_BIAS_WR: begin
+                cmd_range_ok = (cmd_rs1 < MAX_COLS);
+            end
+            CMD_PERF_RD: begin
+                cmd_range_ok = (cmd_rs1 <= 32'd6);
+            end
+            default: cmd_range_ok = 1'b0;
         endcase
 
-        // ST_READ scratchpad read: drive spad_addr only (read port, no write).
-        // DMA is idle during ST_READ so no conflict with DMA write path.
-        if (state == ST_READ) begin
-            spad_we   = 1'b0;
-            spad_addr = cmd_rs1[SPAD_ADDR_W-1:0];
-        end
-        if (state == ST_EXEC_LOAD_W || state == ST_EXEC_LOAD_A) begin
-            spad_we   = 1'b0;
-            spad_addr = (state == ST_EXEC_LOAD_W)
-                          ? (exec_weight_addr + {{(SPAD_ADDR_W-$clog2(ARRAY_N*ARRAY_N)){1'b0}}, w_cnt[$clog2(ARRAY_N*ARRAY_N)-1:0]})
-                          : (exec_input_addr  + {{(SPAD_ADDR_W-$clog2(ARRAY_N+1)){1'b0}}, a_cnt});
-        end
-        // DRAIN states capture last word: address is w_last / last_row
-        if (state == ST_EXEC_LOAD_W_DRAIN) begin
-            spad_we   = 1'b0;
-            spad_addr = exec_weight_addr + {{(SPAD_ADDR_W-$clog2(ARRAY_N*ARRAY_N)){1'b0}}, w_last};
-        end
-        if (state == ST_EXEC_LOAD_A_DRAIN) begin
-            spad_we   = 1'b0;
-            spad_addr = exec_input_addr + {{(SPAD_ADDR_W-$clog2(ARRAY_N+1)){1'b0}}, last_row};
-        end
+        cmd_ok     = cmd_base_ok && cmd_range_ok;
+        cmd_accept = cmd_valid && cmd_ready;
+        cmd_reject = cmd_accept && !cmd_ok;
     end
-
-    always_ff @(posedge clk) begin
-        if (reset) begin
-            dma_state        <= DMA_IDLE;
-            dma_words_remaining <= 16'd0;
-            dma_spad_addr    <= 16'd0;
-            dma_mem_addr     <= 32'd0;
-        end else begin
-            dma_state <= dma_state_n;
-            // start a new transfer when LD_W/LD_A enters its state
-            if (cmd_valid && cmd_ready && (cmd_funct7==CMD_LD_W || cmd_funct7==CMD_LD_A)) begin
-                dma_words_remaining <= cmd_rs2[31:16];
-                dma_spad_addr       <= cmd_rs2[15:0];
-                dma_mem_addr        <= cmd_rs1;
-            end else begin
-                unique case (dma_state)
-                    DMA_REQ: if (mem_req_ready) begin
-                        dma_mem_addr <= dma_mem_addr + 32'd4;
-                    end
-                    DMA_WAIT: if (mem_resp_valid) begin
-                        // address incremented after write uses current value
-                        if (dma_words_remaining > 16'd1) begin
-                            dma_spad_addr     <= dma_spad_addr + 16'd1;
-                            dma_words_remaining <= dma_words_remaining - 16'd1;
-                        end
-                    end
-                    DMA_DONE: dma_words_remaining <= 16'd0;
-                    default: ;
-                endcase
-            end
-        end
-    end
-
-    // Output buffer: per-column post-processed INT8 result (packed flat).
-    logic signed [DATA_W-1:0] out_buf [ARRAY_N-1:0];
-    always_ff @(posedge clk) begin
-        if (reset) begin
-            for (int oi = 0; oi < ARRAY_N; oi++) out_buf[oi] <= '0;
-        end
-    end
-    // ---------------- FSM (accelerator command execution) ----------------
-    typedef enum logic [4:0] {
-        ST_IDLE, ST_DECODE, ST_CFG, ST_LD_W, ST_LD_A,
-        ST_EXEC_LOAD_W, ST_EXEC_LOAD_W_DRAIN,
-        ST_EXEC_LOAD_A, ST_EXEC_LOAD_A_DRAIN,
-        ST_EXEC_CLR, ST_EXEC_COMP,
-        ST_EXEC_WAIT, ST_EXEC_DRAIN, ST_READ, ST_READ_WAIT,
-        ST_BIAS_WR, ST_PERF_RD, ST_ERROR, ST_DONE
-    } state_t;
-    state_t state, state_n;
 
     // ---------------- MAC array + post_process wiring ----------------
     logic                      mac_en, mac_clear_acc, mac_w_load;
-    logic signed [ARRAY_N*DATA_W-1:0]  mac_a_in;   // flat, row-major
-    logic signed [ARRAY_N*ARRAY_N*DATA_W-1:0] mac_w; // flat, row-major
-    logic signed [ARRAY_N*ACC_W-1:0]   mac_acc_out; // flat, per-column
+    logic signed [ARRAY_N*DATA_W-1:0]  mac_a_in;
+    logic signed [ARRAY_N*ARRAY_N*DATA_W-1:0] mac_w;
+    logic signed [ARRAY_N*ACC_W-1:0]   mac_acc_out;
     logic                      mac_ovf;
 
     logic signed [ACC_W-1:0]   pp_acc_c;
     logic signed [ACC_W-1:0]   pp_bias_c;
-    logic        [DATA_W-1:0]  pp_shift_c;
+    logic [DATA_W-1:0]         pp_shift_c;
     logic                      pp_en;
     logic signed [DATA_W-1:0]  pp_out;
     logic                      pp_sat;
-
-    // Combinational taps from pp_col; pp_en combinational (state==WAIT) so the
-    // post_process register output for col c is valid in the cycle after c.
-    always_comb begin
-        pp_en      = (state == ST_EXEC_WAIT);
-        pp_acc_c  = mac_acc_out[pp_col*ACC_W +: ACC_W];
-        pp_bias_c = bias_reg[pp_col];
-        pp_shift_c = cfg_reg[5][DATA_W-1:0];
-    end
+    logic signed [ACC_W-1:0]   raw_sum_c;
+    logic [2:0]                pp_col_cur;
 
     // ---------------- Scratchpad ----------------
     logic                      spad_we;
@@ -274,306 +266,367 @@ module top_accelerator #(
         .out(pp_out), .sat(pp_sat)
     );
 
-    // ---------------- Combinational decode defaults ----------------
-    logic cmd_decode_ok, funct3_ok, error_set;
-    logic cfg_reg_write;
-    logic [3:0] cmd_id;
+    // ---------------- Datapath combinational ----------------
+    logic [3:0] out_col_c;
+    logic [63:0] w_addr_wide;
+    logic [31:0] ex_wpr_inc;
+    logic [31:0] out_word_c;
 
     always_comb begin
-        // defaults
-        cmd_decode_ok = 1'b0;
-        funct3_ok     = 1'b0;
-        cmd_id        = 4'd0;
+        out_col_c = {ex_group[1:0], ex_wcol};               // group*4 + wcol
+        w_addr_wide = {{(64-SPAD_ADDR_W){1'b0}}, ex_w_r} +
+                      ({60'd0, out_col_c} * {32'd0, ex_wpr_r}) +
+                      {32'd0, ex_ktile};
+        ex_wpr_inc = ex_ktile + 32'd1;
+    end
+
+    // Scratchpad read/write mux and MAC/post-process control
+    always_comb begin
+        spad_we    = 1'b0;
+        spad_addr  = '0;
+        spad_wdata = '0;
+        mac_en        = 1'b0;
+        mac_clear_acc = 1'b0;
+        mac_w_load    = 1'b0;
+        mac_w         = '0;
         mac_a_in      = '0;
-        mac_w         = w_flat;   // buffered weight matrix (loaded into stationary regs via w_load)
-        // during ST_EXEC_COMP (after weights settled), drive one MAC per row:
-        // mac_en is combinational, broadcast a[exec_row] across row exec_row.
-        mac_en        = (state == ST_EXEC_COMP) && w_loaded;
-        if (state == ST_EXEC_COMP && w_loaded)
-            mac_a_in[exec_row*DATA_W +: DATA_W] = a_flat[exec_row*DATA_W +: DATA_W];
-        unique case (cmd_funct7)
-            CMD_CFG:    cmd_id = 4'd0;
-            CMD_LD_W:   cmd_id = 4'd1;
-            CMD_LD_A:   cmd_id = 4'd2;
-            CMD_EXEC:   cmd_id = 4'd3;
-            CMD_READ:   cmd_id = 4'd4;
-            CMD_BIAS_WR:cmd_id = 4'd5;
-            CMD_PERF_RD:cmd_id = 4'd6;
-            default:    cmd_id = 4'd15;
-        endcase
-        if (cmd_funct7 <= CMD_PERF_RD) cmd_decode_ok = 1'b1;
+        pp_en         = 1'b0;
+        pp_acc_c      = '0;
+        pp_bias_c     = '0;
+        pp_shift_c    = cfg_reg[5][DATA_W-1:0];
+        raw_sum_c     = '0;
+        pp_col_cur    = pp_col;
+        out_word_c    = 32'd0;
+        for (int b = 0; b < 4; b++) begin
+            if (({29'd0, ex_group} + b) < ex_n_r)
+                out_word_c[b*8 +: 8] = out_buf[{ex_group[1:0], b[1:0]}][7:0];
+        end
 
-        // funct3 validation per command
-        unique case (cmd_funct7)
-            CMD_CFG:    funct3_ok = (xd==1'b0 && xs1==1'b1 && xs2==1'b1);
-            CMD_LD_W:   funct3_ok = (xd==1'b0 && xs1==1'b1 && xs2==1'b1);
-            CMD_LD_A:   funct3_ok = (xd==1'b0 && xs1==1'b1 && xs2==1'b1);
-            CMD_EXEC:   funct3_ok = (xd==1'b0 && xs1==1'b1 && xs2==1'b1);
-            CMD_READ:   funct3_ok = (xd==1'b1 && xs1==1'b1 && xs2==1'b0);
-            CMD_BIAS_WR:funct3_ok = (xd==1'b0 && xs1==1'b1 && xs2==1'b1);
-            CMD_PERF_RD:funct3_ok = (xd==1'b1 && xs1==1'b1 && xs2==1'b0);
-            default:    funct3_ok = 1'b0;
-        endcase
-    end
-
-    // error is set on any malformed command (independent of cmd_ready to avoid
-    // a combinational loop: cmd_ready depends on !error_set).
-    assign error_set = cmd_valid &&
-                       (!opcode_ok || !cmd_decode_ok || !funct3_ok);
-
-    assign cfg_reg_write = cmd_valid && cmd_ready && cmd_funct7==CMD_CFG;
-
-    // ---------------- FSM next-state ----------------
-    always_comb begin
-        state_n = state;
         unique case (state)
-            ST_IDLE:    if (cmd_valid && cmd_ready) state_n = ST_DECODE;
-            ST_DECODE:  if (error_set) state_n = ST_ERROR;
-                        else unique case (cmd_funct7)
-                            CMD_CFG:    state_n = ST_CFG;
-                            CMD_LD_W:   state_n = ST_LD_W;
-                            CMD_LD_A:   state_n = ST_LD_A;
-                            CMD_EXEC:   state_n = ST_EXEC_LOAD_W;
-                            CMD_READ:   state_n = ST_READ;
-                            CMD_BIAS_WR:state_n = ST_BIAS_WR;
-                            CMD_PERF_RD:state_n = ST_PERF_RD;
-                            default:    state_n = ST_ERROR;
-                        endcase
-            ST_CFG:     state_n = ST_DONE;
-            ST_LD_W:    if (dma_state==DMA_DONE) state_n = ST_DONE;
-            ST_LD_A:    if (dma_state==DMA_DONE) state_n = ST_DONE;            ST_EXEC_LOAD_W: if (w_cnt == w_last) state_n = ST_EXEC_LOAD_W_DRAIN;
-                        else                                           state_n = ST_EXEC_LOAD_W;
-            ST_EXEC_LOAD_W_DRAIN: state_n = ST_EXEC_LOAD_A;
-            ST_EXEC_LOAD_A: if (a_cnt == last_row) state_n = ST_EXEC_LOAD_A_DRAIN;
-                        else                       state_n = ST_EXEC_LOAD_A;
-            ST_EXEC_LOAD_A_DRAIN: state_n = ST_EXEC_CLR;
-            ST_EXEC_CLR: state_n = ST_EXEC_COMP;
-            ST_EXEC_COMP: if (w_loaded && exec_row == last_row) state_n = ST_EXEC_WAIT;
-                          else                state_n = ST_EXEC_COMP;
-            ST_EXEC_WAIT: if (pp_col == 2'd3) state_n = ST_EXEC_DRAIN;
-                          else                state_n = ST_EXEC_WAIT;
-            ST_EXEC_DRAIN: state_n = ST_DONE;
-            ST_READ:    state_n = ST_DONE;
-            ST_READ_WAIT: state_n = ST_IDLE;
-            ST_BIAS_WR: state_n = ST_DONE;
-            ST_PERF_RD: state_n = ST_DONE;
-            ST_ERROR:   state_n = ST_IDLE;     // error is sticky; return to idle
-            ST_DONE:    state_n = ST_IDLE;
-            default:    state_n = ST_IDLE;
+            ST_LD_WAIT: begin
+                if (mem_resp_valid) begin
+                    spad_we    = 1'b1;
+                    spad_addr  = dma_spad_addr[SPAD_ADDR_W-1:0];
+                    spad_wdata = $signed(mem_resp_rdata);
+                end
+            end
+            ST_EX_CLEAR: begin
+                mac_clear_acc = 1'b1;
+            end
+            ST_EX_RD_IN: begin
+                spad_addr = ex_in_r + ex_ktile[SPAD_ADDR_W-1:0];
+            end
+            ST_EX_RD_W: begin
+                spad_addr = w_addr_wide[SPAD_ADDR_W-1:0];
+            end
+            ST_EX_MAC_LOAD: begin
+                mac_w_load = 1'b1;
+                // Pack w_word[c] lane r into PE[r][c] flat row-major layout
+                mac_w[0*DATA_W +: DATA_W] = w_word[0][7:0];
+                mac_w[1*DATA_W +: DATA_W] = w_word[1][7:0];
+                mac_w[2*DATA_W +: DATA_W] = w_word[2][7:0];
+                mac_w[3*DATA_W +: DATA_W] = w_word[3][7:0];
+                mac_w[4*DATA_W +: DATA_W] = w_word[0][15:8];
+                mac_w[5*DATA_W +: DATA_W] = w_word[1][15:8];
+                mac_w[6*DATA_W +: DATA_W] = w_word[2][15:8];
+                mac_w[7*DATA_W +: DATA_W] = w_word[3][15:8];
+                mac_w[8*DATA_W +: DATA_W] = w_word[0][23:16];
+                mac_w[9*DATA_W +: DATA_W] = w_word[1][23:16];
+                mac_w[10*DATA_W +: DATA_W] = w_word[2][23:16];
+                mac_w[11*DATA_W +: DATA_W] = w_word[3][23:16];
+                mac_w[12*DATA_W +: DATA_W] = w_word[0][31:24];
+                mac_w[13*DATA_W +: DATA_W] = w_word[1][31:24];
+                mac_w[14*DATA_W +: DATA_W] = w_word[2][31:24];
+                mac_w[15*DATA_W +: DATA_W] = w_word[3][31:24];
+            end
+            ST_EX_MAC_RUN: begin
+                mac_en = 1'b1;
+                // activation lane r valid only if ktile*4+r < K
+                for (int r = 0; r < 4; r++) begin
+                    if (((ex_ktile << 2) + r) < ex_k_r)
+                        mac_a_in[r*DATA_W +: DATA_W] = act_word[r*DATA_W +: DATA_W];
+                    else
+                        mac_a_in[r*DATA_W +: DATA_W] = '0;
+                end
+            end
+            ST_EX_PP: begin
+                if (pp_col < 3'd4) begin
+                    pp_en      = 1'b1;
+                    pp_acc_c   = mac_acc_out[pp_col[1:0]*ACC_W +: ACC_W];
+                    pp_bias_c  = bias_reg[{ex_group[1:0], pp_col[1:0]}];
+                    pp_shift_c = cfg_reg[5][DATA_W-1:0];
+                    raw_sum_c  = mac_acc_out[pp_col[1:0]*ACC_W +: ACC_W] +
+                                 bias_reg[{ex_group[1:0], pp_col[1:0]}];
+                end
+            end
+            ST_EX_WRITE: begin
+                spad_we   = 1'b1;
+                spad_addr = ex_out_r + {{(SPAD_ADDR_W-3){1'b0}}, ex_group};
+                spad_wdata = $signed(out_word_c);
+            end
+            default: ;
         endcase
     end
 
-    always_ff @(posedge clk) begin
-        if (reset)
-            state <= ST_IDLE;
-        else begin
-            state <= state_n;
-        end
-    end
+    // ---------------- DMA request outputs ----------------
+    assign mem_req_valid = (state == ST_LD_RUN) && (dma_rem != 16'd0);
+    assign mem_req_addr  = dma_mem_addr;
+    assign mem_req_wen   = 1'b0;
+    assign mem_req_wdata = 32'd0;
 
-    // ---------------- Config register writes ----------------
+    // ---------------- Response outputs ----------------
+    assign resp_valid = (state == ST_RESP);
+    assign resp_rd    = resp_rd_reg;
+    assign resp_data  = resp_data_reg;
+
+    // ---------------- Command accept / FSM / datapath sequential ----------------
     always_ff @(posedge clk) begin
         if (reset) begin
+            state           <= ST_IDLE;
+            cmd_rd_r        <= 5'd0;
+            resp_rd_reg     <= 5'd0;
+            resp_data_reg   <= '0;
+            dma_rem         <= 16'd0;
+            dma_spad_addr   <= 16'd0;
+            dma_mem_addr    <= 32'd0;
+            ex_in_r         <= '0;
+            ex_w_r          <= '0;
+            ex_out_r        <= '0;
+            ex_k_r          <= 32'd0;
+            ex_n_r          <= 32'd0;
+            ex_wpr_r        <= 32'd0;
+            ex_ng_r         <= 3'd0;
+            ex_group        <= 3'd0;
+            ex_wcol         <= 2'd0;
+            ex_ktile        <= 32'd0;
+            act_word        <= 32'd0;
+            for (int wi = 0; wi < 4; wi++) w_word[wi] <= 32'd0;
+            pp_col          <= 3'd0;
+            cap_col         <= 2'd0;
+            pending_pp      <= 1'b0;
             for (int ci = 0; ci < 16; ci++) cfg_reg[ci] <= '0;
-        end else if (cmd_valid && cmd_ready && cmd_funct7==CMD_CFG) begin
-            if (cmd_rs1 < 16) cfg_reg[cmd_rs1] <= cmd_rs2;
-        end
-    end
-
-    // ---------------- Compute: run MAC array + post_process on EXEC ----------------
-    // Output-stationary dataflow:
-    //   PE[r][c] owns output column c, accumulates over input dimension r (k=0..K-1).
-    //   Weight w[r][c] loaded once into stationary reg at PE[r][c] (w_load).
-    //   Activation a_in[r] broadcast across row r; PE[r][c] accumulates a[r]*w[r][c].
-    //   Over K cycles (k=0..K-1): a_in[k] = activation[k], other rows 0,
-    //   mac_clear_acc on k=0. After K rows, acc_out[c] = sum_k activation[k]*weight[k][c].
-    //
-    //   EXEC sequence: LOAD_W (read K weight words into w_flat buffer) ->
-    //                  LOAD_A (read K activation words into a_flat buffer) ->
-    //                  COMP (w_load once, then K compute cycles broadcasting a[k]) ->
-    //                  WAIT (post-process each column) -> DRAIN (capture col 3).
-    logic [$clog2(ARRAY_N)-1:0] pp_col;
-    logic [$clog2(ARRAY_N)-1:0] cap_col;  // column whose pp_out is valid next cycle
-    logic                       pending_pp;
-    logic [$clog2(ARRAY_N*ARRAY_N)-1:0] w_last; // K*ARRAY_N-1, dynamic per EXEC
-    logic [31:0] w_last_full;
-    assign w_last_full = cfg_reg[3][$clog2(ARRAY_N*ARRAY_N)-1:0] * ARRAY_N - 1'b1;
-    assign w_last = w_last_full[$clog2(ARRAY_N*ARRAY_N)-1:0];
-    logic [$clog2(ARRAY_N+1)-1:0] last_row; // K-1, wide enough for K=ARRAY_N
-    assign last_row = cfg_reg[3][$clog2(ARRAY_N+1)-1:0] - 1'b1;
-    //   rs1 = input spad addr, rs2[31:16] = weight spad addr, rs2[15:0] = output spad addr.
-    logic [SPAD_ADDR_W-1:0] exec_input_addr;
-    logic [SPAD_ADDR_W-1:0] exec_weight_addr;
-    // scratchpad read address driver (1-cycle registered read data)
-    logic [$clog2(ARRAY_N+1)-1:0] exec_row;   // current input row k being broadcast during ST_EXEC_COMP
-    // Buffers: weight matrix w_flat[r][c], activation vector a_flat[k]
-    logic signed [ARRAY_N*ARRAY_N*DATA_W-1:0] w_flat;
-    logic [$clog2(ARRAY_N*ARRAY_N)-1:0]       w_cnt;
-    logic signed [ARRAY_N*DATA_W-1:0]         a_flat;
-    logic [$clog2(ARRAY_N+1)-1:0]               a_cnt;
-    logic                                     w_loaded; // weights loaded into MAC stationary regs
-    // scratchpad read-latency pipeline: address driven cycle N, data valid
-    // cycle N+1. capture registers hold previous-cycle index + data.
-
-    always_ff @(posedge clk) begin
-        if (reset) begin
-            exec_row   <= '0;
-            pp_col     <= '0;
-            cap_col    <= '0;
-            pending_pp <= 1'b0;
-            w_flat     <= '0;
-            w_cnt      <= '0;
-            a_flat     <= '0;
-            a_cnt      <= '0;
-            w_loaded   <= 1'b0;
-            mac_clear_acc <= 1'b0;
-            mac_w_load <= 1'b0;
-            for (int oi = 0; oi < ARRAY_N; oi++) out_buf[oi] <= '0;
-        end else begin
-            // capture EXEC operands when command accepted
-            if (cmd_valid && cmd_ready && cmd_funct7==CMD_EXEC) begin
-                exec_input_addr  <= cmd_rs1[SPAD_ADDR_W-1:0];
-                exec_weight_addr <= cmd_rs2[16 +: SPAD_ADDR_W];
-                w_loaded   <= 1'b0;   // re-load weights for next EXEC
-                w_flat <= '0;         // clear stale weight slots beyond K*ARRAY_N
-                a_flat <= '0;         // clear stale activation slots beyond K
+            for (int bi = 0; bi < MAX_COLS; bi++) begin
+                bias_reg[bi] <= '0;
+                out_buf[bi]  <= '0;
+                raw_buf[bi]  <= '0;
             end
-            // default drive off
-            mac_clear_acc <= 1'b0;
-            mac_w_load <= 1'b0;
-            // capture post-processed result one cycle after pp_en asserted
-            if (pending_pp)
-                out_buf[cap_col] <= pp_out;
-            cap_col <= pp_col;
+            total_busy_cycles <= 32'd0;
+            dma_cycles        <= 32'd0;
+            mac_cycles        <= 32'd0;
+            stall_cycles      <= 32'd0;
+            commands_retired  <= 32'd0;
+            dma_words_moved   <= 32'd0;
+        end else begin
+            // Performance counters (hardware, independent of host mcycle)
+            if (state != ST_IDLE)
+                total_busy_cycles <= sat_inc(total_busy_cycles);
+            if (state == ST_LD_RUN || state == ST_LD_WAIT)
+                dma_cycles <= sat_inc(dma_cycles);
+            if (state == ST_EX_MAC_RUN)
+                mac_cycles <= sat_inc(mac_cycles);
+            if ((mem_req_valid && !mem_req_ready) || (resp_valid && !resp_ready))
+                stall_cycles <= sat_inc(stall_cycles);
+            if (state == ST_RESP && resp_ready)
+                commands_retired <= sat_inc(commands_retired);
+            if (state == ST_LD_WAIT && mem_resp_valid)
+                dma_words_moved <= sat_inc(dma_words_moved);
+
             unique case (state)
-                ST_EXEC_LOAD_W: begin
-                    // drive address for weight word w_cnt. Capture previous
-                    // word (data valid 1 cycle after its address was driven).
-                    // First cycle (w_cnt==0) only primes the address; no capture.
-                    if (w_cnt != '0) begin
-                        logic [$clog2(ARRAY_N*ARRAY_N)-1:0] prev_idx;
-                        prev_idx = w_cnt[$clog2(ARRAY_N*ARRAY_N)-1:0] - 4'd1;
-                        w_flat[prev_idx*DATA_W +: DATA_W] <= spad_rdata[DATA_W-1:0];
+                ST_IDLE: begin
+                    if (cmd_accept && cmd_ok) begin
+                        cmd_rd_r    <= cmd_rd;
+                        resp_rd_reg <= cmd_rd;
+                        resp_data_reg <= 32'd0;
+                        unique case (cmd_funct7)
+                            CMD_CFG: begin
+                                if (cmd_rs1 <= 32'd10)
+                                    resp_data_reg <= cfg_reg[cmd_rs1[3:0]];
+                                else
+                                    resp_data_reg <= 32'd0;
+                                if (cmd_rs1 <= 32'd10)
+                                    cfg_reg[cmd_rs1[3:0]] <= cmd_rs2;
+                                state <= ST_RESP;
+                            end
+                            CMD_BIAS_WR: begin
+                                bias_reg[cmd_rs1[3:0]] <= $signed(cmd_rs2[ACC_W-1:0]);
+                                state <= ST_RESP;
+                            end
+                            CMD_PERF_RD: begin
+                                unique case (cmd_rs1[2:0])
+                                    3'd0: resp_data_reg <= total_busy_cycles;
+                                    3'd1: resp_data_reg <= dma_cycles;
+                                    3'd2: resp_data_reg <= mac_cycles;
+                                    3'd3: resp_data_reg <= stall_cycles;
+                                    3'd4: resp_data_reg <= commands_retired;
+                                    3'd5: resp_data_reg <= dma_words_moved;
+                                    3'd6: resp_data_reg <= {31'd0, error_flag};
+                                    default: resp_data_reg <= 32'd0;
+                                endcase
+                                state <= ST_RESP;
+                            end
+                            CMD_READ: begin
+                                if (cmd_rs1[4])
+                                    resp_data_reg <= raw_buf[cmd_rs1[3:0]];
+                                else
+                                    resp_data_reg <= {{(XLEN-DATA_W){out_buf[cmd_rs1[3:0]][DATA_W-1]}},
+                                                      out_buf[cmd_rs1[3:0]]};
+                                state <= ST_RESP;
+                            end
+                            CMD_LD_W, CMD_LD_A: begin
+                                if (ld_len_c == 32'd0) begin
+                                    resp_data_reg <= 32'd0;
+                                    state <= ST_RESP;
+                                end else begin
+                                    dma_rem       <= cmd_rs2[31:16];
+                                    dma_spad_addr <= cmd_rs2[15:0];
+                                    dma_mem_addr  <= cmd_rs1;
+                                    state <= ST_LD_RUN;
+                                end
+                            end
+                            CMD_EXEC: begin
+                                if (kcfg == 32'd0 || ncfg == 32'd0) begin
+                                    resp_data_reg <= 32'd0;
+                                    state <= ST_RESP;
+                                end else begin
+                                    ex_in_r  <= cmd_rs1[SPAD_ADDR_W-1:0];
+                                    ex_w_r   <= cmd_rs2[16 +: SPAD_ADDR_W];
+                                    ex_out_r <= cmd_rs2[SPAD_ADDR_W-1:0];
+                                    ex_k_r   <= kcfg;
+                                    ex_n_r   <= ncfg;
+                                    ex_wpr_r <= wpr_c;
+                                    ex_ng_r  <= ng_c;
+                                    ex_group <= 3'd0;
+                                    ex_ktile <= 32'd0;
+                                    state <= ST_EX_CLEAR;
+                                end
+                            end
+                            default: state <= ST_IDLE;
+                        endcase
                     end
-                    if (w_cnt == w_last) begin
-                        w_cnt <= '0;
+                end
+
+                ST_RESP: begin
+                    if (resp_ready)
+                        state <= ST_IDLE;
+                end
+
+                ST_LD_RUN: begin
+                    if (mem_req_valid && mem_req_ready)
+                        state <= ST_LD_WAIT;
+                end
+
+                ST_LD_WAIT: begin
+                    if (mem_resp_valid) begin
+                        if (dma_rem == 16'd1) begin
+                            dma_rem <= 16'd0;
+                            resp_data_reg <= 32'd0;
+                            state <= ST_RESP;
+                        end else begin
+                            dma_rem       <= dma_rem - 16'd1;
+                            dma_spad_addr <= dma_spad_addr + 16'd1;
+                            dma_mem_addr  <= dma_mem_addr + 32'd4;
+                            state <= ST_LD_RUN;
+                        end
+                    end
+                end
+
+                ST_EX_CLEAR: begin
+                    ex_ktile <= 32'd0;
+                    state <= ST_EX_RD_IN;
+                end
+
+                ST_EX_RD_IN: begin
+                    state <= ST_EX_CAP_IN;
+                end
+
+                ST_EX_CAP_IN: begin
+                    act_word <= spad_rdata[31:0];
+                    ex_wcol <= 2'd0;
+                    state <= ST_EX_RD_W;
+                end
+
+                ST_EX_RD_W: begin
+                    state <= ST_EX_CAP_W;
+                end
+
+                ST_EX_CAP_W: begin
+                    w_word[ex_wcol] <= spad_rdata[31:0];
+                    if (ex_wcol == 2'd3)
+                        state <= ST_EX_MAC_LOAD;
+                    else begin
+                        ex_wcol <= ex_wcol + 2'd1;
+                        state <= ST_EX_RD_W;
+                    end
+                end
+
+                ST_EX_MAC_LOAD: begin
+                    state <= ST_EX_MAC_RUN;
+                end
+
+                ST_EX_MAC_RUN: begin
+                    state <= ST_EX_NEXT;
+                end
+
+                ST_EX_NEXT: begin
+                    if (ex_wpr_inc < ex_wpr_r) begin
+                        ex_ktile <= ex_wpr_inc;
+                        state <= ST_EX_RD_IN;
                     end else begin
-                        w_cnt <= w_cnt + 1'b1;
+                        pp_col <= 3'd0;
+                        pending_pp <= 1'b0;
+                        state <= ST_EX_PP;
                     end
                 end
-                ST_EXEC_LOAD_W_DRAIN: begin
-                    // capture last weight word (spad_rdata valid for address driven previous cycle)
-                    w_flat[w_last*DATA_W +: DATA_W] <= spad_rdata[DATA_W-1:0];
-                    w_cnt <= '0;
-                end
-                ST_EXEC_LOAD_A: begin
-                    // spad_addr driven by always_comb (line ~165). Drive addr a_cnt,
-                    // capture previous word (data valid 1 cycle after addr driven).
-                    // First cycle (a_cnt==0) only primes the address; no capture.
-                    if (a_cnt != '0) begin
-                        logic [$clog2(ARRAY_N+1)-1:0] prev_idx_a;
-                        prev_idx_a = a_cnt - 2'd1;
-                        a_flat[prev_idx_a*DATA_W +: DATA_W] <= spad_rdata[DATA_W-1:0];
-                    end
-                    if (a_cnt == last_row) begin
-                        a_cnt <= '0;
+
+                ST_EX_PP: begin
+                    if (pp_col < 3'd4) begin
+                        raw_buf[{ex_group[1:0], pp_col[1:0]}] <= raw_sum_c;
+                        if (pending_pp)
+                            out_buf[{ex_group[1:0], cap_col}] <= pp_out;
+                        cap_col <= pp_col[1:0];
+                        pending_pp <= 1'b1;
+                        pp_col <= pp_col + 3'd1;
                     end else begin
-                        a_cnt <= a_cnt + 1'b1;
+                        if (pending_pp)
+                            out_buf[{ex_group[1:0], cap_col}] <= pp_out;
+                        pending_pp <= 1'b0;
+                        state <= ST_EX_WRITE;
                     end
                 end
-                ST_EXEC_LOAD_A_DRAIN: begin
-                    // capture last activation word (spad_rdata valid for address driven previous cycle)
-                    a_flat[last_row*DATA_W +: DATA_W] <= spad_rdata[DATA_W-1:0];
-                    a_cnt <= '0;
-                end
-                ST_EXEC_CLR: begin
-                    // clear accumulators before compute; also load weights
-                    // into stationary regs (w_flat is complete by now)
-                    mac_clear_acc <= 1'b1;
-                    mac_w_load     <= 1'b1;
-                end
-                ST_EXEC_COMP: begin
-                    if (!w_loaded) begin
-                        // settle weights into stationary regs (no MAC this cycle)
-                        w_loaded   <= 1'b1;
-                        exec_row   <= '0;
-                    end else if (exec_row == last_row) begin
-                        // last row MAC'd this cycle (mac_en combinational); reset for next EXEC
-                        exec_row <= '0;
+
+                ST_EX_WRITE: begin
+                    if (({1'b0, ex_group} + 4'd1) < {1'b0, ex_ng_r}) begin
+                        ex_group <= ex_group + 3'd1;
+                        state <= ST_EX_CLEAR;
                     end else begin
-                        exec_row <= exec_row + 1'b1;   // advance activation row
+                        resp_data_reg <= 32'd0;
+                        state <= ST_RESP;
                     end
                 end
-                ST_EXEC_WAIT: begin
-                    // post-process column pp_col; capture previous col's result
-                    cap_col    <= pp_col;
-                    pending_pp <= 1'b1;
-                    if (pp_col == 2'd3) begin
-                        pp_col <= '0;
-                    end else
-                        pp_col <= pp_col + 1'b1;
-                end
-                ST_EXEC_DRAIN: begin
-                    // drain cycle: capture last column's pp_out
-                    pp_col     <= '0;
-                    pending_pp <= 1'b0;
-                end
-                ST_READ_WAIT: begin
-                    // captured scratchpad read data into output buffer
-                    out_buf[cmd_rs1[$clog2(ARRAY_N)-1:0]] <= spad_rdata[DATA_W-1:0];
-                end
-                default: ;
+
+                default: state <= ST_IDLE;
             endcase
         end
     end
 
-    // ---------------- Response path ----------------
-    logic resp_valid_n;
-    logic [4:0] resp_rd_n;
-    logic [XLEN-1:0] resp_data_n;
-
-    always_comb begin
-        resp_valid_n = 1'b0;
-        resp_rd_n    = cmd_rd;
-        resp_data_n  = '0;
-        unique case (state)
-            ST_CFG:    begin resp_valid_n = 1'b1; resp_data_n = cfg_reg[cmd_rs1]; end
-            ST_READ:   begin resp_valid_n = 1'b1;
-                resp_data_n = {{(XLEN-DATA_W){out_buf[cmd_rs1[$clog2(ARRAY_N)-1:0]][DATA_W-1]}}, out_buf[cmd_rs1[$clog2(ARRAY_N)-1:0]]}; end
-            ST_BIAS_WR:begin resp_valid_n = 1'b1; resp_data_n = '0; end
-            ST_PERF_RD:begin resp_valid_n = 1'b1; resp_data_n = '0; end
-            default:   ;
-        endcase
-    end
-
+    // ---------------- Sticky error flag ----------------
     always_ff @(posedge clk) begin
-        if (reset) begin
-            resp_valid <= 1'b0;
-            resp_rd    <= '0;
-            resp_data  <= '0;
-        end else begin
-            resp_valid <= resp_valid_n;
-            resp_rd    <= resp_rd_n;
-            resp_data  <= resp_data_n;
-        end
+        if (reset)
+            error_flag <= 1'b0;
+        else if (cmd_accept && cmd_ok && cmd_funct7 == CMD_CFG && cmd_rs1 == 32'd15)
+            error_flag <= 1'b0;
+        else if (cmd_reject || (state == ST_EX_MAC_RUN && mac_ovf))
+            error_flag <= 1'b1;
     end
 
-    // DMA engine drives mem_req_*; the tie-off below only applies if DMA is
-    // disabled at build time. For now DMA is always on and drives these.
+    // cmd_ready only when idle
+    assign cmd_ready = (state == ST_IDLE);
 
-    // Consume every input/output so no UNUSED/UNDRIVEN warnings remain.
-    // This signal is OR'd with 1'b1 so it never gates cmd_ready.
-    logic all_consumed;
-    assign all_consumed = {cmd_rs2, resp_ready,
-                           mem_req_ready, mem_resp_valid, mem_resp_rdata,
-                           mac_ovf, pp_sat, mac_acc_out, spad_rdata,
-                           total_busy_cycles, dma_cycles, mac_cycles, stall_cycles,
-                           commands_retired, dma_words_moved,
-                           pp_acc_c, pp_bias_c, pp_shift_c, w_last_full,
-                           error_flag, cmd_id,
-                           out_buf[0], out_buf[1], out_buf[2], out_buf[3]} != '0;
-
-    // cmd_ready: accept when IDLE/DECODE and not erroring.
-    assign cmd_ready = (state == ST_IDLE || state == ST_DECODE) && !error_set && (all_consumed || 1'b1);
+    // Unused-input/state hygiene to avoid lint warnings.
+    logic _unused;
+    assign _unused = ^{pp_sat, mac_acc_out, spad_rdata[31:0], cmd_rd_r,
+                       ex_ng_r, raw_buf[0], pp_col_cur, ex_oaddr_c,
+                       wpr_c[31], ncfg[31:4], out_col_c[3:2], ld_dst_end_c[31], w_addr_wide[63:SPAD_ADDR_W],
+                       cfg_reg[11], cfg_reg[12], cfg_reg[13], cfg_reg[14]};
 
 endmodule

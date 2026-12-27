@@ -4,8 +4,10 @@
 //   rv32im_core (host)  <-> unified memory  <-> top_accelerator
 //
 // Memory map (byte addresses, word-aligned):
-//   0x0000 - 0x07FF  : program (imem, driven by testbench)
-//   0x0800 - 0x0FFF  : data / scratchpad backing store
+//   0x0000 .. MEM_WORDS*4-1 : unified instruction/data image. The testbench
+//     supplies instruction fetch (imem) and preloads this same image into the
+//     internal data memory through the tb_mem_* initialization port.
+//   Firmware chooses its own code/rodata/data/result layout inside that map.
 //
 // The host core issues RoCC custom-0 (opcode 0x0B) commands to the
 // accelerator via rocc_cmd_*/rocc_resp_* ports. The accelerator DMA reads
@@ -17,11 +19,19 @@ module top #(
     parameter int ARRAY_N   = 4,
     parameter int DATA_W    = 8,
     parameter int ACC_W     = 32,
-    parameter int SPAD_DEPTH= 1024,
-    parameter int MEM_WORDS = 4096   // word-addressable depth
+    parameter int SPAD_DEPTH= 4096,
+    parameter int MEM_WORDS = 8192   // word-addressable depth (32 KiB default)
 ) (
     input  logic clk,
     input  logic reset,
+    input  logic [7:0] mem_latency,  // host/DMA memory latency in cycles (>=1)
+
+    // ---------------- Testbench preload/read port (memory words) ----------------
+    input  logic        tb_mem_we,
+    input  logic [31:0] tb_mem_waddr,
+    input  logic [31:0] tb_mem_wdata,
+    input  logic [31:0] tb_mem_raddr,
+    output logic [31:0] tb_mem_rdata,
 
     // ---------------- Instruction memory (testbench drives) ----------------
     output logic [XLEN-1:0] imem_addr,
@@ -105,62 +115,107 @@ module top #(
     logic [4:0]             rocc_resp_rd;
     logic [XLEN-1:0]        rocc_resp_data;
 
-    // ---------------- Unified memory (data only; imem driven externally) ----------------
+    // ---------------- Unified data memory (preloaded by testbench) ----------------
     logic [XLEN-1:0] mem [0:MEM_WORDS-1];
 
-    // Dmem: 1-cycle load/store.
+    always_ff @(posedge clk) begin
+        if (tb_mem_we && (tb_mem_waddr < MEM_WORDS))
+            mem[tb_mem_waddr[MEM_ADDR_W-1:0]] <= tb_mem_wdata;
+    end
+    always_comb begin
+        if (tb_mem_raddr < MEM_WORDS)
+            tb_mem_rdata = mem[tb_mem_raddr[MEM_ADDR_W-1:0]];
+        else
+            tb_mem_rdata = 32'd0;
+    end
+
+    // Dmem: byte-addressable load/store, configurable latency (mem_latency >= 1).
+    // Load response returns the requested bytes in the low bits (the core
+    // performs LB/LH/LBU/LHU sign/zero extension); stores merge only the
+    // addressed bytes (SB/SH/SW), matching the RV32IM reference model.
     logic dmem_pending;
+    logic [7:0] dmem_wait;
     logic [MEM_ADDR_W+1:2] dmem_addr_reg;
-    logic [2:0]            dmem_size_reg;
+    logic [1:0]            dmem_byte_addr_reg;
+    logic [1:0]            dmem_size_reg;
+    logic [31:0]           dmem_word_rd;
+    logic [31:0]           dmem_load_val;
+    logic [31:0]           dmem_store_mask;
+    logic [31:0]           dmem_store_val;
+
+    always_comb begin
+        dmem_word_rd = mem[dmem_addr_reg];
+        unique case (dmem_size_reg)
+            2'd0: dmem_load_val = (dmem_word_rd >> (8 * dmem_byte_addr_reg)) & 32'h0000_00FF;
+            2'd1: dmem_load_val = (dmem_word_rd >> (8 * dmem_byte_addr_reg)) & 32'h0000_FFFF;
+            default: dmem_load_val = dmem_word_rd;
+        endcase
+        unique case (dmem_req_size)
+            2'd0: dmem_store_mask = 32'h0000_00FF << (8 * dmem_req_addr[1:0]);
+            2'd1: dmem_store_mask = 32'h0000_FFFF << (16 * dmem_req_addr[1]);
+            default: dmem_store_mask = 32'hFFFF_FFFF;
+        endcase
+        dmem_store_val = (mem[dmem_req_addr[MEM_ADDR_W+1:2]] & ~dmem_store_mask) |
+                         ((dmem_req_wdata << (8 * dmem_req_addr[1:0])) & dmem_store_mask);
+    end
+
     always_ff @(posedge clk) begin
         if (reset) begin
             dmem_pending    <= 1'b0;
+            dmem_wait       <= 8'd0;
             dmem_resp_valid <= 1'b0;
             dmem_resp_rdata <= '0;
         end else begin
+            dmem_resp_valid <= 1'b0;
             if (dmem_pending) begin
-                dmem_resp_valid <= 1'b1;
-                unique case (dmem_size_reg)
-                    3'd0: dmem_resp_rdata <= {{24{mem[dmem_addr_reg][7]}},  mem[dmem_addr_reg][7:0]};
-                    3'd1: dmem_resp_rdata <= {{16{mem[dmem_addr_reg][15]}}, mem[dmem_addr_reg][15:0]};
-                    3'd2: dmem_resp_rdata <= mem[dmem_addr_reg];
-                    3'd4: dmem_resp_rdata <= {24'b0, mem[dmem_addr_reg][7:0]};
-                    3'd5: dmem_resp_rdata <= {16'b0, mem[dmem_addr_reg][15:0]};
-                    default: dmem_resp_rdata <= mem[dmem_addr_reg];
-                endcase
-                dmem_pending <= 1'b0;
-            end else begin
-                dmem_resp_valid <= 1'b0;
+                if (dmem_wait > 8'd1) begin
+                    dmem_wait <= dmem_wait - 8'd1;
+                end else begin
+                    dmem_resp_valid <= 1'b1;
+                    dmem_resp_rdata <= dmem_load_val;
+                    dmem_pending <= 1'b0;
+                end
             end
             if (dmem_req_valid && !dmem_pending) begin
-                dmem_pending <= 1'b1;
-                dmem_addr_reg <= dmem_req_addr[MEM_ADDR_W+1:2];
-                dmem_size_reg <= {1'b0, dmem_req_size};
-                if (dmem_req_wen)
-                    mem[dmem_req_addr[MEM_ADDR_W+1:2]] <= dmem_req_wdata;
+                if (dmem_req_wen) begin
+                    // Stores commit at handshake and do not occupy the read pipeline.
+                    mem[dmem_req_addr[MEM_ADDR_W+1:2]] <= dmem_store_val;
+                end else begin
+                    dmem_pending       <= 1'b1;
+                    dmem_wait          <= (mem_latency == 8'd0) ? 8'd1 : mem_latency;
+                    dmem_addr_reg      <= dmem_req_addr[MEM_ADDR_W+1:2];
+                    dmem_byte_addr_reg <= dmem_req_addr[1:0];
+                    dmem_size_reg      <= dmem_req_size;
+                end
             end
         end
     end
     assign dmem_req_ready = !dmem_pending;
 
-    // Accelerator DMA mem port: read-only from host memory, 1-cycle response.
+    // Accelerator DMA mem port: read-only, configurable latency.
     logic dma_pending;
+    logic [7:0] dma_wait;
     logic [MEM_ADDR_W+1:2] dma_addr_reg;
     always_ff @(posedge clk) begin
         if (reset) begin
             dma_pending     <= 1'b0;
+            dma_wait        <= 8'd0;
             dma_resp_valid  <= 1'b0;
             dma_resp_rdata  <= '0;
         end else begin
+            dma_resp_valid <= 1'b0;
             if (dma_pending) begin
-                dma_resp_valid <= 1'b1;
-                dma_resp_rdata <= mem[dma_addr_reg];
-                dma_pending <= 1'b0;
-            end else begin
-                dma_resp_valid <= 1'b0;
+                if (dma_wait > 8'd1) begin
+                    dma_wait <= dma_wait - 8'd1;
+                end else begin
+                    dma_resp_valid <= 1'b1;
+                    dma_resp_rdata <= mem[dma_addr_reg];
+                    dma_pending <= 1'b0;
+                end
             end
-            if (dma_req_valid && !dma_pending && !dma_req_wen) begin
+            if (dma_req_valid && !dma_pending && !dmem_pending && !dma_req_wen) begin
                 dma_pending <= 1'b1;
+                dma_wait    <= (mem_latency == 8'd0) ? 8'd1 : mem_latency;
                 dma_addr_reg <= dma_req_addr[MEM_ADDR_W+1:2];
             end
         end

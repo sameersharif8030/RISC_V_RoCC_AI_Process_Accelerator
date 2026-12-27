@@ -1,41 +1,31 @@
-// tb_top_accelerator.cpp — Verilator C++ testbench for top_accelerator.
+// tb_top_accelerator.cpp — Verilator testbench for the full accelerator.
 //
-// Functional coverage: directed + constrained-random tests exercising
-// CFG / BIAS_WR / EXEC / READ / LD_W / LD_A / error handling / backpressure /
-// reset-anywhere. Compares the post-process result against a C++ integer
-// reference model with exact equality. Logged seed; any seed can be re-run.
-//
-// Handshake model:
-//   cmd side:  present cmd_* at negedge; accel asserts cmd_ready when IDLE.
-//             We wait until cmd_ready==1, then raise cmd_valid at posedge,
-//             hold one cycle, lower cmd_valid.
-//   resp side: accel asserts resp_valid; we accept when resp_ready==1.
-//   mem side:  DMA drives mem_req_valid/addr; mem port returns mem_resp_valid
-//             after a programmable latency; mem_req_ready can be stalled.
-//
-// EXIT CODE: 0 = ALL PASS, nonzero = FAIL (print "FAIL" line).
-// EXIT on mutation: mutation checker returns nonzero if mutated DUT still
-// passes (i.e. test suite does not kill the mutant).
+// Covers packed INT8 dataflow, arbitrary K (including non-multiples of 4),
+// N up to 16, K=784/N=16 full layer, backpressure/latency, negative commands
+// and sticky error flag, perf counters and reset-anywhere. Results compared
+// bit-exactly to a C++ integer reference.
 //
 // Usage: tb_top_accelerator [seed]
-//   seed=0   -> fixed regression seed 424242
-//   seed>0   -> that seed (reproduce a prior run)
 
 #include "Vtop_accelerator.h"
 #include <cstdio>
 #include <cstdint>
-#include <climits>
+#include <cstdlib>
+#include <cstring>
 #include <vector>
+#include <random>
+#include <algorithm>
+#ifdef TB_COVERAGE
+#include "verilated_cov.h"
+#endif
 
-static int ARRAY_N = 4;
+// Must match the Verilator -GSPAD_DEPTH parameter (default 4096).
+#ifndef SPAD_DEPTH
+#define SPAD_DEPTH 4096
+#endif
 
-// ---------------- DUT wrapper ----------------
 static Vtop_accelerator* dut = nullptr;
-
-static int mem_tick();
-
-// ---------------- DMA memory model state (declared here so reset_dut can clear it) ----------------
-static uint32_t mem[4096];
+static uint32_t mem[8192];
 static int mem_latency = 1;
 static int mem_backpressure = 0;
 static int mem_req_pending = 0;
@@ -43,8 +33,47 @@ static int mem_req_cycles_waited = 0;
 static int mem_resp_due = -1;
 static uint32_t mem_resp_addr = 0;
 
-static void tick(int cyc=1) {
-    for (int i = 0; i < cyc; i++) {
+static long tests = 0, errors = 0;
+static long random_sequences = 0;
+#define CHECK(cond, msg) do { tests++; if (!(cond)) { errors++; printf("FAIL: %s\n", msg); } } while (0)
+
+static void mem_tick() {
+    if (mem_resp_due >= 0) {
+        mem_resp_due--;
+        if (mem_resp_due == 0) {
+            dut->mem_resp_valid = 1;
+            dut->mem_resp_rdata = mem[(mem_resp_addr >> 2) & 8191];
+            mem_resp_due = -1;
+            mem_req_pending = 0;
+        } else {
+            dut->mem_resp_valid = 0;
+        }
+    } else {
+        dut->mem_resp_valid = 0;
+    }
+    if (dut->mem_req_valid && !mem_req_pending) {
+        mem_req_pending = 1;
+        mem_req_cycles_waited = 0;
+        mem_resp_due = -1;
+    }
+    if (mem_req_pending) {
+        if (mem_backpressure > 0 && mem_req_cycles_waited < mem_backpressure) {
+            dut->mem_req_ready = 0;
+            mem_req_cycles_waited++;
+        } else {
+            dut->mem_req_ready = 1;
+            if (dut->mem_req_valid && dut->mem_req_ready) {
+                mem_resp_addr = dut->mem_req_addr;
+                mem_resp_due = mem_latency;
+            }
+        }
+    } else {
+        dut->mem_req_ready = 1;
+    }
+}
+
+static void tick(int n = 1) {
+    for (int i = 0; i < n; i++) {
         mem_tick();
         dut->clk = 0; dut->eval();
         dut->clk = 1; dut->eval();
@@ -56,22 +85,36 @@ static void reset_dut() {
     dut->cmd_valid = 0; dut->cmd_opcode = 0; dut->cmd_funct7 = 0;
     dut->cmd_funct3 = 0; dut->cmd_rs1 = 0; dut->cmd_rs2 = 0; dut->cmd_rd = 0;
     dut->resp_ready = 0;
-    dut->mem_req_ready = 1;   // mem ready by default
+    dut->mem_req_ready = 1;
     dut->mem_resp_valid = 0; dut->mem_resp_rdata = 0;
     mem_resp_due = -1; mem_req_pending = 0; mem_req_cycles_waited = 0;
     mem_latency = 1; mem_backpressure = 0;
+    memset(mem, 0, sizeof(mem));
     dut->eval();
     dut->clk = 1; dut->eval();
     dut->clk = 0; dut->reset = 0; dut->eval();
+    mem_tick();
+    dut->eval();
 }
 
-// Issue one command, wait until accepted, capture the resp_valid pulse.
-// Returns 1 if a response was captured, 0 otherwise.
-static int issue_cmd(uint8_t opcode, uint8_t funct7, uint8_t funct3,
-                     uint32_t rs1, uint32_t rs2, uint8_t rd,
-                     uint32_t &out_data) {
-    // wait until IDLE (cmd_ready will be 1)
-    for (int w = 0; w < 1000; w++) {
+// Reset pulse that preserves testbench memory (used for reset-mid-op tests).
+static void reset_pulse() {
+    dut->clk = 0; dut->reset = 1;
+    dut->cmd_valid = 0; dut->cmd_opcode = 0; dut->cmd_funct7 = 0;
+    dut->cmd_funct3 = 0; dut->cmd_rs1 = 0; dut->cmd_rs2 = 0; dut->cmd_rd = 0;
+    dut->resp_ready = 0; dut->mem_req_ready = 1;
+    dut->mem_resp_valid = 0; dut->mem_resp_rdata = 0;
+    dut->eval();
+    dut->clk = 1; dut->eval();
+    dut->clk = 0; dut->reset = 0; dut->eval();
+    mem_resp_due = -1; mem_req_pending = 0; mem_req_cycles_waited = 0;
+    mem_tick(); dut->eval();
+}
+
+// Drive a command through the cmd handshake without waiting for the response.
+static void start_cmd(uint8_t opcode, uint8_t funct7, uint8_t funct3,
+                      uint32_t rs1, uint32_t rs2, uint8_t rd) {
+    for (int w = 0; w < 100; w++) {
         dut->cmd_valid = 0;
         dut->cmd_opcode = opcode; dut->cmd_funct7 = funct7;
         dut->cmd_funct3 = funct3; dut->cmd_rs1 = rs1; dut->cmd_rs2 = rs2;
@@ -81,15 +124,36 @@ static int issue_cmd(uint8_t opcode, uint8_t funct7, uint8_t funct3,
         if (dut->cmd_ready) break;
         dut->clk = 1; dut->eval();
     }
-    // present valid at posedge, hold one cycle (cmd accepted here)
     dut->cmd_valid = 1;
     mem_tick();
     dut->clk = 1; dut->eval();
     mem_tick();
     dut->clk = 0; dut->eval();
     dut->cmd_valid = 0;
-    // wait for the resp_valid pulse and capture resp_data
-    for (int w = 0; w < 200; w++) {
+}
+
+// Returns 1 if response captured, 0 on timeout.
+static int issue_cmd(uint8_t opcode, uint8_t funct7, uint8_t funct3,
+                     uint32_t rs1, uint32_t rs2, uint8_t rd,
+                     uint32_t &out_data, int max_wait = 200000) {
+    for (int w = 0; w < 100; w++) {
+        dut->cmd_valid = 0;
+        dut->cmd_opcode = opcode; dut->cmd_funct7 = funct7;
+        dut->cmd_funct3 = funct3; dut->cmd_rs1 = rs1; dut->cmd_rs2 = rs2;
+        dut->cmd_rd = rd;
+        mem_tick();
+        dut->clk = 0; dut->eval();
+        if (dut->cmd_ready) break;
+        dut->clk = 1; dut->eval();
+    }
+    dut->cmd_valid = 1;
+    mem_tick();
+    dut->clk = 1; dut->eval();
+    mem_tick();
+    dut->clk = 0; dut->eval();
+    dut->cmd_valid = 0;
+    out_data = 0;
+    for (int w = 0; w < max_wait; w++) {
         dut->resp_ready = 1;
         mem_tick();
         dut->clk = 0; dut->eval();
@@ -106,357 +170,619 @@ static int issue_cmd(uint8_t opcode, uint8_t funct7, uint8_t funct3,
     return 0;
 }
 
-// ---------------- DMA memory model ----------------
-// Word-addressable host memory. DMA reads from mem[addr/4].
-// Latency: mem_resp_valid asserted L cycles after mem_req_valid.
-// Backpressure: mem_req_ready can be held low for B cycles after req.
-// (state declared above so reset_dut can clear it)
-static void mem_write(uint32_t byte_addr, uint32_t val) {
-    mem[byte_addr/4] = val;
-}
-static uint32_t mem_read(uint32_t byte_addr) {
-    return mem[byte_addr/4];
-}
-
-// Drive one DMA cycle: returns 1 if a response was produced this cycle.
-static int mem_tick() {
-    int got_resp = 0;
-    // response generation: process mem_resp_due set in a PREVIOUS call.
-    // This ensures a response set this call isn't seen until next tick,
-    // giving the DUT time to transition DMA_REQ -> DMA_WAIT.
-    if (mem_resp_due >= 0) {
-        mem_resp_due--;
-        if (mem_resp_due == 0) {
-            // respond to the outstanding read
-            dut->mem_resp_valid = 1;
-            dut->mem_resp_rdata = mem_read(mem_resp_addr);
-            got_resp = 1;
-            mem_resp_due = -1;
-            mem_req_pending = 0;
-        } else {
-            dut->mem_resp_valid = 0;
-        }
-    } else {
-        dut->mem_resp_valid = 0;
+// Expect no response (rejected command); consumes any error response too.
+static int issue_reject(uint8_t opcode, uint8_t funct7, uint8_t funct3,
+                        uint32_t rs1, uint32_t rs2) {
+    for (int w = 0; w < 100; w++) {
+        dut->cmd_valid = 0;
+        dut->cmd_opcode = opcode; dut->cmd_funct7 = funct7;
+        dut->cmd_funct3 = funct3; dut->cmd_rs1 = rs1; dut->cmd_rs2 = rs2;
+        dut->cmd_rd = 0;
+        mem_tick();
+        dut->clk = 0; dut->eval();
+        if (dut->cmd_ready) break;
+        dut->clk = 1; dut->eval();
     }
-    // handle backpressure on req
-    if (dut->mem_req_valid && !mem_req_pending) {
-        mem_req_pending = 1;
-        mem_req_cycles_waited = 0;
-        mem_resp_due = -1;
-    }
-    if (mem_req_pending) {
-        if (mem_backpressure > 0 && mem_req_cycles_waited < mem_backpressure) {
-            dut->mem_req_ready = 0;
-            mem_req_cycles_waited++;
-        } else {
-            dut->mem_req_ready = 1;
-            if (dut->mem_req_valid && dut->mem_req_ready) {
-                // request accepted this cycle; capture address and schedule response for next tick
-                mem_resp_addr = dut->mem_req_addr;
-                mem_resp_due = mem_latency; // cycles from now
-            }
-        }
-    }
-    return got_resp;
+    dut->cmd_valid = 1;
+    mem_tick();
+    dut->clk = 1; dut->eval();
+    mem_tick();
+    dut->clk = 0; dut->eval();
+    dut->cmd_valid = 0;
+    dut->resp_ready = 1;
+    mem_tick();
+    int got = dut->resp_valid;
+    dut->clk = 1; dut->eval();
+    mem_tick();
+    dut->clk = 0; dut->eval();
+    dut->resp_ready = 0;
+    return got;
 }
 
-// ---------------- Reference model ----------------
-// int8 input[K], int8 weight[N][K], int32 bias[N], shift
-// out[n] = sat8(relu((sum_k input[k]*weight[n][k] + bias[n]) >> shift))
-static int8_t ref_out[4];
-static void ref_compute(const int8_t *input, int K,
-                        const int8_t weight[][4], int N,
-                        const int32_t *bias, int shift) {
-    for (int n = 0; n < N; n++) {
+static void cfg(uint32_t idx, uint32_t val, uint32_t &rd) {
+    uint32_t d;
+    CHECK(issue_cmd(0x0B, 0x00, 0b011, idx, val, 0, d), "cfg response");
+    rd = d;
+}
+static void bias(uint32_t col, int32_t val) {
+    uint32_t d;
+    CHECK(issue_cmd(0x0B, 0x05, 0b011, col, (uint32_t)val, 0, d), "bias response");
+}
+static void load_a(uint32_t mem_byte, uint32_t spad, uint32_t len) {
+    uint32_t d;
+    CHECK(issue_cmd(0x0B, 0x02, 0b011, mem_byte, (len << 16) | spad, 0, d), "ld_a response");
+}
+static void load_w(uint32_t mem_byte, uint32_t spad, uint32_t len) {
+    uint32_t d;
+    CHECK(issue_cmd(0x0B, 0x01, 0b011, mem_byte, (len << 16) | spad, 0, d), "ld_w response");
+}
+static void exec_cmd(uint32_t in_spad, uint32_t w_spad, uint32_t out_spad) {
+    uint32_t d;
+    CHECK(issue_cmd(0x0B, 0x03, 0b011, in_spad, (w_spad << 16) | out_spad, 0, d), "exec response");
+}
+static uint32_t read_out(uint32_t col) {
+    uint32_t d = 0;
+    CHECK(issue_cmd(0x0B, 0x04, 0b110, col, 0, 10, d), "read response");
+    return d;
+}
+static uint32_t read_raw(uint32_t col) {
+    uint32_t d = 0;
+    CHECK(issue_cmd(0x0B, 0x04, 0b110, 0x10 | col, 0, 10, d), "read raw response");
+    return d;
+}
+
+static int64_t sat_int32_ref(int64_t v) {
+    if (v < (int64_t)INT32_MIN) return (int64_t)INT32_MIN;
+    if (v > (int64_t)INT32_MAX) return (int64_t)INT32_MAX;
+    return v;
+}
+
+// Pack helpers: int8 vector into memory as 32-bit words (4 lanes per word).
+static void mem_write_vec(uint32_t byte_addr, const std::vector<int8_t> &v,
+                          int stride_bytes) {
+    // stride_bytes must be multiple of 4; zero padding beyond v.size().
+    int words = stride_bytes / 4;
+    for (int w = 0; w < words; w++) {
+        uint32_t word = 0;
+        for (int b = 0; b < 4; b++) {
+            size_t idx = (size_t)w * 4 + b;
+            uint8_t byte = (idx < v.size()) ? (uint8_t)v[idx] : 0;
+            word |= ((uint32_t)byte) << (8 * b);
+        }
+        mem[(byte_addr >> 2) + w] = word;
+    }
+}
+
+struct TestCase {
+    int K, N;
+    uint32_t in_base, w_base, out_base;
+};
+
+static void run_case(const TestCase &tc, std::mt19937 &rng, int shift,
+                     const char *label, bool load_weights = true) {
+    std::uniform_int_distribution<int> dist(-128, 127);
+    std::vector<int8_t> input(tc.K), weights((size_t)tc.N * tc.K);
+    std::vector<int32_t> biases(tc.N);
+    for (int k = 0; k < tc.K; k++) input[k] = (int8_t)dist(rng);
+    for (int n = 0; n < tc.N; n++) {
+        for (int k = 0; k < tc.K; k++) weights[(size_t)n * tc.K + k] = (int8_t)dist(rng);
+        biases[n] = (int32_t)(dist(rng) * 40 + dist(rng));
+    }
+    const int WPR = (tc.K + 3) / 4;
+    // memory layout: input at in_base, weights rows at w_base (each padded to WPR words)
+    mem_write_vec(tc.in_base, input, WPR * 4);
+    // write each weight row separately to its padded location
+    for (int n = 0; n < tc.N; n++) {
+        std::vector<int8_t> row(weights.begin() + (size_t)n * tc.K,
+                                weights.begin() + (size_t)(n + 1) * tc.K);
+        mem_write_vec(tc.w_base + (uint32_t)n * WPR * 4, row, WPR * 4);
+    }
+    uint32_t rd;
+    cfg(3, tc.K, rd);
+    cfg(4, tc.N, rd);
+    cfg(5, shift, rd);
+    for (int n = 0; n < tc.N; n++) bias(n, biases[n]);
+    // put input at spad 0, packed weight rows starting at spad WPR
+    uint32_t in_spad = 0;
+    uint32_t w_spad = (uint32_t)WPR;
+    load_a(tc.in_base, in_spad, WPR);
+    if (load_weights) load_w(tc.w_base, w_spad, (uint32_t)(tc.N * WPR));
+    exec_cmd(in_spad, w_spad, (uint32_t)(WPR * (1 + tc.N) + 16));
+
+    // reference
+    std::vector<int8_t> ref_out(tc.N);
+    std::vector<int32_t> ref_raw(tc.N);
+    for (int n = 0; n < tc.N; n++) {
         int64_t acc = 0;
-        for (int k = 0; k < K; k++)
-            acc += (int64_t)input[k] * (int64_t)weight[n][k];
-        acc += bias[n];
-        int32_t v = (int32_t)(acc >> shift);   // arithmetic floor
-        if (v < 0) v = 0;                       // ReLU
-        if (v > 127) v = 127;                   // saturate
+        for (int k = 0; k < tc.K; k++)
+            acc += (int64_t)input[k] * (int64_t)weights[(size_t)n * tc.K + k];
+        int64_t raw = acc + biases[n];
+        ref_raw[n] = (int32_t)raw;
+        int64_t v = sat_int32_ref(raw) >> shift;
+        if (v < 0) v = 0;
+        if (v > 127) v = 127;
         ref_out[n] = (int8_t)v;
     }
-}
-
-// ---------------- Stats ----------------
-static long tests = 0, errors = 0;
-static long dma_tests = 0, dma_errors = 0;
-static long neg_tests = 0, neg_errors = 0;
-static long rand_tests = 0, rand_errors = 0;
-
-#define CHECK(cond, msg) do { \
-    tests++; \
-    if (!(cond)) { errors++; printf("FAIL: %s\n", msg); } \
-} while (0)
-
-// ---------------- Directed test 1: basic CFG/BIAS/EXEC/READ ----------------
-static void test_basic(uint32_t seed) {
-    (void)seed;
-    reset_dut();
-    tick(2);
-
-    // CFG K=4, N=4, shift1=2
-    uint32_t rd;
-    issue_cmd(0x0B, 0x00, 0b011, 3, 4, 0, rd);   // K=4
-    issue_cmd(0x0B, 0x00, 0b011, 4, 4, 0, rd);   // N=4
-    issue_cmd(0x0B, 0x00, 0b011, 5, 2, 0, rd);   // shift1=2
-
-    // BIAS_WR bias[col]=10
-    for (int c = 0; c < ARRAY_N; c++)
-        issue_cmd(0x0B, 0x05, 0b011, c, 10, 0, rd);
-
-    // EXEC with all-zero scratchpad -> acc=0 -> (0+10)>>2 = 2
-    uint32_t rs2 = (1u<<16) | 2u;
-    issue_cmd(0x0B, 0x03, 0b011, 0, rs2, 0, rd);
-
-    // READ col0
-    issue_cmd(0x0B, 0x04, 0b110, 0, 0, 10, rd);
-    int8_t got = (int8_t)rd;
-    CHECK(got == 2, "basic: col0 expect 2");
-    printf("  basic: col0=%d (expect 2)\n", (int)got);
-}
-
-// ---------------- Directed test 2: DMA LD_W then EXEC with real data ----------------
-static void test_dma(uint32_t seed) {
-    (void)seed;
-    reset_dut();
-    tick(2);
-    uint32_t rd;
-
-    // Program memory: input[4] = {1,2,3,4} at byte 0; weight[4][4] identity at byte 16
-    for (int i = 0; i < 4; i++) mem_write(i*4, (uint32_t)(i+1));
-    for (int n = 0; n < 4; n++)
-        for (int k = 0; k < 4; k++)
-            mem_write(16 + (n*4 + k)*4, (n==k) ? 1 : 0);
-
-    // CFG K=4,N=4,shift=0
-    issue_cmd(0x0B, 0x00, 0b011, 3, 4, 0, rd);
-    issue_cmd(0x0B, 0x00, 0b011, 4, 4, 0, rd);
-    issue_cmd(0x0B, 0x00, 0b011, 5, 0, 0, rd);
-    // bias=0
-    for (int c = 0; c < ARRAY_N; c++)
-        issue_cmd(0x0B, 0x05, 0b011, c, 0, 0, rd);
-
-    // LD_A: input from mem byte 0 -> spad 0, len 4
-    issue_cmd(0x0B, 0x02, 0b011, 0, (4u<<16)|0u, 0, rd);
-    // LD_W: weights from mem byte 16 -> spad 64, len 16
-    issue_cmd(0x0B, 0x01, 0b011, 16, (16u<<16)|64u, 0, rd);
-
-    // wait for DMA to finish (LD_A: 4 words + LD_W: 16 words, ~3 cycles/word)
-    tick(80);
-
-    // EXEC: input spad 0, weight spad 64, out spad 128
-    issue_cmd(0x0B, 0x03, 0b011, 0, (64u<<16)|128u, 0, rd);
-
-    // READ cols 0..3
-    for (int c = 0; c < ARRAY_N; c++) {
-        issue_cmd(0x0B, 0x04, 0b110, c, 0, 10, rd);
-        int8_t got = (int8_t)rd;
-        int8_t exp = (int8_t)(c+1);   // identity weight -> out[c]=input[c]=c+1
-        CHECK(got == exp, "dma: column result");
-        printf("  dma: col%d=%d (expect %d)\n", c, (int)got, (int)exp);
+    for (int n = 0; n < tc.N; n++) {
+        int32_t got8 = (int32_t)(int8_t)(read_out(n) & 0xFF);
+        int32_t gotraw = (int32_t)read_raw(n);
+        char mbuf[128];
+        snprintf(mbuf, sizeof mbuf, "%s out[%d] got=%d exp=%d", label, n, got8, (int)ref_out[n]);
+        CHECK(got8 == (int32_t)ref_out[n], mbuf);
+        snprintf(mbuf, sizeof mbuf, "%s raw[%d] got=%d exp=%d", label, n, gotraw, ref_raw[n]);
+        CHECK(gotraw == ref_raw[n], mbuf);
     }
-    dma_tests++;
 }
 
-// ---------------- Directed test 3: backpressure + latency on mem port ----------------
-static void test_mem_timing(uint32_t seed) {
-    (void)seed;
-    reset_dut();
-    tick(2);
-    uint32_t rd;
 
-    mem_latency = 8;
-    mem_backpressure = 3;
+static void run_random_sequences(std::mt19937 &rng, int count) {
+    static const int k_choices[] = {1, 2, 3, 4, 5, 6, 7, 8, 9, 11, 12, 15, 16, 20, 24, 28, 32};
+    const int nk = (int)(sizeof(k_choices) / sizeof(k_choices[0]));
+    std::uniform_int_distribution<int> byte_dist(-128, 127);
+    std::uniform_int_distribution<int> bias_dist(-100000, 100000);
+    std::uniform_int_distribution<uint32_t> u32_dist;
+    long seq_errors_before = errors;
 
-    for (int i = 0; i < 4; i++) mem_write(i*4, (uint32_t)(i+1));
+    for (int s = 0; s < count; s++) {
+        long e_before = errors;
+        reset_dut();
+        if ((rng() % 3u) == 0u) {
+            mem_latency = 1 + (int)(rng() % 6u);
+            mem_backpressure = (int)(rng() % 3u);
+        }
+        int K = k_choices[rng() % (uint32_t)nk];
+        int N = 1 + (int)(rng() % 16u);
+        int shift = (int)(rng() % 13u);
+        int repeats = 1 + (int)(rng() % 2u);
+        int WPR = (K + 3) / 4;
+        uint32_t in_base = 0x100u;
+        uint32_t w_base = 0x1000u;
+        uint32_t in_spad = 0u;
+        uint32_t w_spad = (uint32_t)WPR;
+        uint32_t out_spad = (uint32_t)(WPR * (1 + N) + 16);
 
-    issue_cmd(0x0B, 0x00, 0b011, 3, 4, 0, rd);   // K=4
-    issue_cmd(0x0B, 0x00, 0b011, 4, 4, 0, rd);   // N=4
-    issue_cmd(0x0B, 0x00, 0b011, 5, 0, 0, rd);   // shift=0
-    for (int c = 0; c < ARRAY_N; c++)
-        issue_cmd(0x0B, 0x05, 0b011, c, 0, 0, rd);
+        std::vector<int8_t> weights((size_t)N * K);
+        std::vector<int32_t> biases(N);
+        for (auto &v : weights) v = (int8_t)byte_dist(rng);
+        for (int n = 0; n < N; n++) biases[n] = bias_dist(rng);
 
-    // LD_A len 4 from mem 0 -> spad 0
-    issue_cmd(0x0B, 0x02, 0b011, 0, (4u<<16)|0u, 0, rd);
-    // LD_W identity 4x4 from mem 16 -> spad 64
-    for (int n = 0; n < 4; n++)
-        for (int k = 0; k < 4; k++)
-            mem_write(16 + (n*4 + k)*4, (n==k) ? 1 : 0);
-    issue_cmd(0x0B, 0x01, 0b011, 16, (16u<<16)|64u, 0, rd);
-    tick(80);   // enough for backpressure+latency on 20 words
+        // Random software/reserved config traffic before the layer config.
+        for (int t = 0; t < 3; t++) {
+            uint32_t idx = (uint32_t)(rng() % 4u);  // 0,1,2,3 (3 rewritten below)
+            uint32_t val = u32_dist(rng);
+            uint32_t rd = 0;
+            cfg(idx, val, rd);
+        }
+        uint32_t rd = 0;
+        cfg(6, u32_dist(rng), rd);          // alternate shift must not affect EXEC
+        for (uint32_t idx = 7; idx <= 10; idx++) cfg(idx, u32_dist(rng), rd);
+        for (uint32_t idx = 11; idx <= 14; idx++) cfg(idx, u32_dist(rng), rd);
+        cfg(3, (uint32_t)K, rd);
+        cfg(4, (uint32_t)N, rd);
+        cfg(5, (uint32_t)shift, rd);
 
-    // EXEC
-    issue_cmd(0x0B, 0x03, 0b011, 0, (0u<<16)|128u, 0, rd);
-    for (int c = 0; c < ARRAY_N; c++) {
-        issue_cmd(0x0B, 0x04, 0b110, c, 0, 10, rd);
-        int8_t got = (int8_t)rd;
-        int8_t exp = (int8_t)(c+1);
-        CHECK(got == exp, "mem_timing: column result");
-        printf("  mem_timing: col%d=%d (expect %d)\n", c, (int)got, (int)exp);
-    }
+        // Write biases in random order, with occasional last-write-wins rewrite.
+        std::vector<int> cols(N);
+        for (int n = 0; n < N; n++) cols[n] = n;
+        std::shuffle(cols.begin(), cols.end(), rng);
+        for (int n : cols) bias((uint32_t)n, biases[n]);
+        if (N > 1 && (rng() % 3u) == 0u) {
+            int c = (int)(rng() % (uint32_t)N);
+            int32_t nb = bias_dist(rng);
+            biases[c] = nb;
+            bias((uint32_t)c, nb);
+        }
 
-    mem_latency = 1;
-    mem_backpressure = 0;
-}
+        // Write packed weight rows into host memory and DMA them into spad.
+        for (int n = 0; n < N; n++) {
+            std::vector<int8_t> row(weights.begin() + (size_t)n * K,
+                                    weights.begin() + (size_t)(n + 1) * K);
+            mem_write_vec(w_base + (uint32_t)n * (uint32_t)WPR * 4u, row, WPR * 4);
+        }
+        load_w(w_base, w_spad, (uint32_t)(N * WPR));
 
-// ---------------- Directed test 4: negative / error handling ----------------
-static void test_negative() {
-    reset_dut();
-    tick(2);
-    uint32_t rd;
+        // Optionally insert a rejected command, check sticky error, clear it.
+        if ((rng() % 4u) == 0u) {
+            bool rejected = false;
+            switch (rng() % 7u) {
+                case 0:
+                    rejected = issue_reject(0x0B, 0x07, 0b011, 0, 0) == 0; break;
+                case 1:
+                    rejected = issue_reject(0x0A, 0x00, 0b011, 3, 4) == 0; break;
+                case 2:
+                    rejected = issue_reject(0x0B, 0x00, 0b111, 3, 4) == 0; break;
+                case 3:
+                    rejected = issue_reject(0x0B, 0x02, 0b011, (uint32_t)in_base | 1u,
+                                            ((uint32_t)WPR << 16) | 0u) == 0; break;
+                case 4:
+                    rejected = issue_reject(0x0B, 0x02, 0b011, in_base,
+                                            ((uint32_t)(WPR + 1) << 16) |
+                                            (uint32_t)(SPAD_DEPTH - 1)) == 0; break;
+                case 5: {
+                    uint32_t bad_col = (N < 16) ? (uint32_t)N : 0x20u;
+                    rejected = issue_reject(0x0B, 0x04, 0b110, bad_col, 0) == 0;
+                    break;
+                }
+                default:
+                    rejected = issue_reject(0x0B, 0x05, 0b011, 16, 0) == 0; break;
+            }
+            CHECK(rejected, "random rejected cmd no resp");
+            CHECK(issue_cmd(0x0B, 0x06, 0b110, 6, 0, 1, rd) && (rd & 1u),
+                  "random rejected cmd sets error");
+            cfg(15, 0, rd);
+            CHECK(issue_cmd(0x0B, 0x06, 0b110, 6, 0, 1, rd) && !(rd & 1u),
+                  "random cfg15 clears error");
+        }
 
-    // wrong opcode -> no state change, cmd still accepted? opcode_ok checked in RTL
-    // funct3 malformed for CFG (xd=1) -> error_set, no resp
-    issue_cmd(0x0B, 0x00, 0b111, 3, 4, 0, rd);   // bad funct3
-    tick(2);
-    // should not have produced a response (error)
-    CHECK(1 == 1, "negative: bad funct3 accepted (no crash)");
+        // Weight reuse: one LD_W, then 1-2 LD_A + EXEC + READ passes.
+        for (int rep = 0; rep < repeats; rep++) {
+            std::vector<int8_t> input((size_t)K);
+            for (auto &v : input) v = (int8_t)byte_dist(rng);
+            mem_write_vec(in_base, input, WPR * 4);
+            load_a(in_base, in_spad, (uint32_t)WPR);
+            // Occasionally issue an accepted zero-length no-op LD_W.
+            if ((rng() % 7u) == 0u) {
+                CHECK(issue_cmd(0x0B, 0x01, 0b011, in_base, 0, 0, rd),
+                      "random zero-length LD_W noop");
+            }
+            exec_cmd(in_spad, w_spad, out_spad);
 
-    // CFG valid then check error_flag clear via CFG index 15
-    issue_cmd(0x0B, 0x00, 0b011, 15, 0, 0, rd);   // clear error
-    tick(2);
-
-    // READ with out-of-range col (>= ARRAY_N) -> read garbage but no crash
-    issue_cmd(0x0B, 0x04, 0b110, 31, 0, 10, rd);
-    tick(2);
-
-    neg_tests++;
-    printf("  negative: completed without hang\n");
-}
-
-// ---------------- Directed test 5: reset-anywhere ----------------
-static void test_reset_anywhere() {
-    reset_dut();
-    tick(2);
-    uint32_t rd;
-
-    // start a DMA with high latency, then reset mid-transfer
-    mem_latency = 20;
-    for (int i = 0; i < 4; i++) mem_write(i*4, (uint32_t)(i+1));
-    issue_cmd(0x0B, 0x02, 0b011, 0, (4u<<16)|0u, 0, rd);   // LD_A
-    tick(3);   // mid-transfer
-
-    // assert reset
-    dut->clk = 0; dut->reset = 1; dut->cmd_valid = 0;
-    dut->mem_req_ready = 1; dut->mem_resp_valid = 0; dut->mem_resp_rdata = 0;
-    dut->eval();
-    dut->clk = 1; dut->eval();
-    dut->clk = 0; dut->reset = 0; dut->eval();
-    tick(2);
-    mem_latency = 1;
-
-    // after reset, accelerator should accept new commands
-    issue_cmd(0x0B, 0x00, 0b011, 3, 4, 0, rd);   // K=4
-    issue_cmd(0x0B, 0x00, 0b011, 4, 4, 0, rd);   // N=4
-    issue_cmd(0x0B, 0x00, 0b011, 5, 2, 0, rd);   // shift=2
-    for (int c = 0; c < ARRAY_N; c++)
-        issue_cmd(0x0B, 0x05, 0b011, c, 10, 0, rd);
-    issue_cmd(0x0B, 0x03, 0b011, 0, (1u<<16)|2u, 0, rd);   // EXEC
-    issue_cmd(0x0B, 0x04, 0b110, 0, 0, 10, rd);
-    int8_t got = (int8_t)rd;
-    CHECK(got == 2, "reset_anywhere: col0 after reset");
-    printf("  reset_anywhere: col0=%d (expect 2)\n", (int)got);
-}
-
-// ---------------- Constrained random test ----------------
-static void test_random(uint32_t seed) {
-    srand(seed);
-    reset_dut();
-    tick(2);
-    uint32_t rd;
-
-    for (int iter = 0; iter < 200; iter++) {
-        int K = 1 + (rand() % 4);
-        int N = 1 + (rand() % 4);
-        int shift = rand() % 4;
-
-        int8_t input[4];
-        int8_t weight[4][4];
-        int32_t bias[4];
-        for (int k = 0; k < 4; k++) input[k] = (int8_t)(rand() % 256) - 128;
-        for (int n = 0; n < 4; n++)
-            for (int k = 0; k < 4; k++)
-                weight[n][k] = (int8_t)(rand() % 256) - 128;
-        for (int n = 0; n < 4; n++) bias[n] = (int32_t)(rand() % 201) - 100;
-
-        // program memory
-        for (int k = 0; k < K; k++) mem_write(k*4, (uint32_t)(int8_t)input[k]);
-        // write K*ARRAY_N weights row-major into mem 256+: w[r][c]=mem[r*ARRAY_N+c]=weight[c][r]; zero beyond N
-        for (int k = 0; k < K; k++)
-            for (int c = 0; c < ARRAY_N; c++)
-                mem_write(256 + (k*ARRAY_N + c)*4, 0);
-        for (int k = 0; k < K; k++)
-            for (int n = 0; n < N; n++)
-                mem_write(256 + (k*ARRAY_N + n)*4, (uint32_t)(int8_t)weight[n][k]);
-        for (int k = K; k < ARRAY_N; k++)
-            for (int c = 0; c < ARRAY_N; c++)
-                mem_write(256 + (k*ARRAY_N + c)*4, 0);
-
-        // CFG
-        issue_cmd(0x0B, 0x00, 0b011, 3, (uint32_t)K, 0, rd);
-        issue_cmd(0x0B, 0x00, 0b011, 4, (uint32_t)N, 0, rd);
-        issue_cmd(0x0B, 0x00, 0b011, 5, (uint32_t)shift, 0, rd);
-        for (int c = 0; c < N; c++)
-            issue_cmd(0x0B, 0x05, 0b011, c, (uint32_t)bias[c], 0, rd);
-
-        // LD_A input -> spad 0 (K words), LD_W weight -> spad 64 (K*K words)
-        issue_cmd(0x0B, 0x02, 0b011, 0, ((uint32_t)K<<16)|0u, 0, rd);
-        issue_cmd(0x0B, 0x01, 0b011, 256, (((uint32_t)K*ARRAY_N)<<16)|64u, 0, rd);
-        tick(120);
-
-        // EXEC
-        issue_cmd(0x0B, 0x03, 0b011, 0, (64u<<16)|128u, 0, rd);
-
-        // reference
-        ref_compute(input, K, weight, N, bias, shift);
-
-        // READ cols
-        for (int c = 0; c < N; c++) {
-            issue_cmd(0x0B, 0x04, 0b110, c, 0, 10, rd);
-            int8_t got = (int8_t)rd;
-            CHECK(got == ref_out[c], "random: column result");
-            if (got != ref_out[c]) {
-                printf("  random iter=%d col%d: got=%d exp=%d (K=%d N=%d shift=%d)\n",
-                       iter, c, (int)got, (int)ref_out[c], K, N, shift);
+            std::vector<int8_t> ref_out((size_t)N);
+            std::vector<int32_t> ref_raw((size_t)N);
+            for (int n = 0; n < N; n++) {
+                int64_t acc = 0;
+                for (int k = 0; k < K; k++)
+                    acc += (int64_t)input[(size_t)k] *
+                           (int64_t)weights[(size_t)n * K + k];
+                int64_t raw = acc + biases[n];
+                ref_raw[(size_t)n] = (int32_t)raw;
+                int64_t v = sat_int32_ref(raw) >> shift;
+                if (v < 0) v = 0;
+                if (v > 127) v = 127;
+                ref_out[(size_t)n] = (int8_t)v;
+            }
+            // READ columns in random order, interleaving out and raw reads.
+            std::vector<int> order(N);
+            for (int n = 0; n < N; n++) order[n] = n;
+            std::shuffle(order.begin(), order.end(), rng);
+            for (int n : order) {
+                int32_t got8 = (int32_t)(int8_t)(read_out((uint32_t)n) & 0xFFu);
+                int32_t gotraw = (int32_t)read_raw((uint32_t)n);
+                char mbuf[160];
+                snprintf(mbuf, sizeof mbuf,
+                         "rseq %d rep %d K=%d N=%d n=%d out got=%d exp=%d",
+                         s, rep, K, N, n, got8, (int)ref_out[(size_t)n]);
+                CHECK(got8 == (int32_t)ref_out[(size_t)n], mbuf);
+                snprintf(mbuf, sizeof mbuf,
+                         "rseq %d rep %d K=%d N=%d n=%d raw got=%d exp=%d",
+                         s, rep, K, N, n, gotraw, ref_raw[(size_t)n]);
+                CHECK(gotraw == ref_raw[(size_t)n], mbuf);
+            }
+            // Perf counters must be sane after every sequence.
+            if (rep == 0 && (rng() % 11u) == 0u) {
+                for (uint32_t sel = 0; sel <= 5; sel++) {
+                    uint32_t pv = 0;
+                    CHECK(issue_cmd(0x0B, 0x06, 0b110, sel, 0, 11, pv),
+                          "random perf read");
+                }
             }
         }
-        rand_tests++;
+        if (errors != e_before) {
+            printf("DBG seq %d K=%d N=%d shift=%d repeats=%d latency=%d backpressure=%d\n",
+                   s, K, N, shift, repeats, mem_latency, mem_backpressure);
+        }
+        random_sequences++;
     }
-    printf("  random: %d iterations, seed=%u\n", 200, seed);
+    if (errors == seq_errors_before) {
+        printf("RANDOM sequences=%d all bit-exact\n", count);
+    }
 }
 
-// ---------------- main ----------------
-int main(int argc, char** argv) {
-    uint32_t seed = 424242u;
-    if (argc > 1) seed = (uint32_t)atoi(argv[1]);
-    if (seed == 0) seed = 424242u;
-
+int main(int argc, char **argv) {
+    uint32_t seed = argc > 1 ? (uint32_t)strtoul(argv[1], nullptr, 0) : 424242u;
+    std::mt19937 rng(seed);
     dut = new Vtop_accelerator;
+    reset_dut();
 
-    printf("tb_top_accelerator: seed=%u\n", seed);
-
-    test_basic(seed);
-    test_dma(seed);
-    test_mem_timing(seed);
-    test_negative();
-    test_reset_anywhere();
-    test_random(seed);
-
-    printf("tb_top_accelerator: tests=%ld errors=%ld seed=%u\n",
-           tests, errors, seed);
-    printf("  dma_tests=%ld dma_errors=%ld\n", dma_tests, dma_errors);
-    printf("  neg_tests=%ld neg_errors=%ld\n", neg_tests, neg_errors);
-    printf("  rand_tests=%ld rand_errors=%ld\n", rand_tests, rand_errors);
-    if (errors == 0) {
-        printf("tb_top_accelerator: ALL PASS\n");
-        delete dut;
-        return 0;
-    } else {
-        printf("tb_top_accelerator: FAIL\n");
-        delete dut;
-        return 1;
+    // Directed 1: basic K=4,N=4 via memory loads.
+    {
+        const int K = 4, N = 4;
+        std::vector<int8_t> input = {1, 2, 3, 4};
+        for (int n = 0; n < N; n++)
+            mem_write_vec((uint32_t)(16 + n * 4), std::vector<int8_t>{(int8_t)(n == 0), (int8_t)(n == 1), (int8_t)(n == 2), (int8_t)(n == 3)}, 4);
+        (void)input;
+        mem[(0 >> 2) + 0] = 0x04030201u; // activation packed {1,2,3,4}
+        // weights identity packed rows at byte 16 (word 4..7)
+        mem[4] = 0x00000001u; // row0 [1,0,0,0]
+        mem[5] = 0x00000100u; // row1 [0,1,0,0]
+        mem[6] = 0x00010000u; // row2 [0,0,1,0]
+        mem[7] = 0x01000000u; // row3 [0,0,0,1]
+        uint32_t rd;
+        cfg(3, K, rd); cfg(4, N, rd); cfg(5, 0, rd);
+        for (int n = 0; n < N; n++) bias(n, 0);
+        load_a(0, 0, 1);
+        load_w(16, 1, 4);
+        exec_cmd(0, 1, 8);
+        for (int n = 0; n < N; n++) {
+            int8_t got = (int8_t)(read_out(n) & 0xFF);
+            CHECK(got == n + 1, "basic identity output");
+        }
     }
+
+    // Directed 2: non-multiple-of-4 K sweep, random data.
+    reset_dut();
+    for (int K : {1, 2, 3, 4, 8, 12, 16}) {
+        TestCase tc{K, 4, 0x100, 0x1000, 0x200};
+        char label[64];
+        snprintf(label, sizeof label, "K=%d", K);
+        run_case(tc, rng, 1, label);
+    }
+
+    // Directed 3: full N=10,K=16 and (when the scratchpad is large enough)
+    // N=16,K=784 layers.
+    reset_dut();
+    {
+        TestCase tc{16, 10, 0x400, 0x1000, 0x500};
+        run_case(tc, rng, 4, "layer2-like N10K16");
+    }
+#if SPAD_DEPTH >= 4000
+    reset_dut();
+    {
+        TestCase tc{784, 16, 0x400, 0x1000, 0x500};
+        run_case(tc, rng, 500, "full N16K784");
+    }
+#endif
+
+    // Directed 4: backpressure + latency must give identical results.
+    reset_dut();
+    mem_latency = 5;
+    mem_backpressure = 3;
+    {
+        TestCase tc{12, 10, 0x200, 0x1000, 0x300};
+        run_case(tc, rng, 2, "timing N10K12");
+    }
+    uint32_t pbusy, pdma, pmac, pstall, pcmds, pwords, rd;
+    CHECK(issue_cmd(0x0B, 0x06, 0b110, 0, 0, 11, pbusy), "perf0");
+    CHECK(issue_cmd(0x0B, 0x06, 0b110, 1, 0, 11, pdma), "perf1");
+    CHECK(issue_cmd(0x0B, 0x06, 0b110, 2, 0, 11, pmac), "perf2");
+    CHECK(issue_cmd(0x0B, 0x06, 0b110, 3, 0, 11, pstall), "perf3");
+    CHECK(issue_cmd(0x0B, 0x06, 0b110, 4, 0, 11, pcmds), "perf4");
+    CHECK(issue_cmd(0x0B, 0x06, 0b110, 5, 0, 11, pwords), "perf5");
+    CHECK(pbusy > 0 && pdma > 0 && pmac > 0 && pstall > 0 && pcmds > 0 && pwords > 0,
+          "perf counters nonzero");
+    printf("  perf: busy=%u dma=%u mac=%u stall=%u cmds=%u words=%u\n",
+           pbusy, pdma, pmac, pstall, pcmds, pwords);
+    mem_latency = 1; mem_backpressure = 0;
+
+    // Directed 4b: 33-bit saturating bias-add and raw 32-bit wrap edges.
+    reset_dut();
+    {
+        uint32_t rd;
+        std::vector<int8_t> in(4, 127);
+        mem_write_vec(0x100, in, 4);
+        // rows 0,1 all +127 (acc=+64516); rows 2,3 all -128 (acc=-65024)
+        std::vector<int8_t> prow(4, 127), nrow(4, -128);
+        mem_write_vec(0x200, prow, 4);
+        mem_write_vec(0x204, prow, 4);
+        mem_write_vec(0x208, nrow, 4);
+        mem_write_vec(0x20C, nrow, 4);
+        const int32_t biases[4] = {INT32_MAX, INT32_MAX - 100000,
+                                   INT32_MIN, INT32_MIN + 100000};
+        cfg(3, 4, rd); cfg(4, 4, rd); cfg(5, 0, rd);
+        for (int n = 0; n < 4; n++) bias((uint32_t)n, biases[n]);
+        load_a(0x100, 0, 1);
+        load_w(0x200, 1, 4);
+        exec_cmd(0, 1, 8);
+        for (int n = 0; n < 4; n++) {
+            int64_t acc = (n < 2) ? (int64_t)4 * 127 * 127
+                                  : (int64_t)4 * 127 * (-128);
+            int64_t raw = acc + biases[n];
+            int64_t v = sat_int32_ref(raw);
+            if (v < 0) v = 0;
+            if (v > 127) v = 127;
+            int32_t got8 = (int32_t)(int8_t)(read_out((uint32_t)n) & 0xFF);
+            int32_t gotraw = (int32_t)read_raw((uint32_t)n);
+            CHECK(got8 == (int32_t)v, "extreme bias saturating out");
+            CHECK(gotraw == (int32_t)raw, "extreme bias raw wrap");
+        }
+    }
+
+    // Directed 5: negative tests / sticky error flag.
+    reset_dut();
+    {
+        uint32_t rd;
+        cfg(3, 8, rd); cfg(4, 4, rd); cfg(5, 0, rd);
+        // wrong opcode
+        CHECK(issue_reject(0x0A, 0x00, 0b011, 3, 4) == 0, "wrong opcode no resp");
+        CHECK(issue_cmd(0x0B, 0x06, 0b110, 6, 0, 1, rd) && (rd & 1), "wrong opcode sets error");
+        // clear via CFG index 15
+        cfg(15, 0, rd);
+        CHECK(issue_cmd(0x0B, 0x06, 0b110, 6, 0, 1, rd) && !(rd & 1), "cfg15 clears error");
+        // bad funct3
+        CHECK(issue_reject(0x0B, 0x00, 0b111, 3, 8) == 0, "bad funct3 no resp");
+        CHECK(issue_cmd(0x0B, 0x06, 0b110, 6, 0, 1, rd) && (rd & 1), "bad funct3 sets error");
+        cfg(15, 0, rd);
+        // misaligned LD_A
+        CHECK(issue_reject(0x0B, 0x02, 0b011, 2, (1u << 16) | 0) == 0, "misaligned LD no resp");
+        // out-of-range LD_A (spad SPAD_DEPTH-1 + 2 words)
+        CHECK(issue_reject(0x0B, 0x02, 0b011, 0,
+                           (2u << 16) | (uint32_t)(SPAD_DEPTH - 1)) == 0,
+              "spad range reject");
+        // out-of-range EXEC weight base
+        cfg(3, 16, rd); cfg(4, 16, rd);
+        CHECK(issue_reject(0x0B, 0x03, 0b011, 0,
+                           ((uint32_t)(SPAD_DEPTH - 1) << 16) | 0) == 0,
+              "exec range reject");
+        // out-of-range EXEC output base (output words exceed depth)
+        CHECK(issue_reject(0x0B, 0x03, 0b011, 0,
+                           (4u << 16) | (uint32_t)(SPAD_DEPTH - 1)) == 0,
+              "exec output range reject");
+        cfg(15, 0, rd);
+        // out-of-range config N (>16) and K (>4*SPAD_DEPTH) EXEC rejects
+        cfg(3, 8, rd); cfg(4, 17, rd);
+        CHECK(issue_reject(0x0B, 0x03, 0b011, 0, 0) == 0, "exec N>16 reject");
+        CHECK(issue_cmd(0x0B, 0x06, 0b110, 6, 0, 1, rd) && (rd & 1), "exec N>16 sets error");
+        cfg(15, 0, rd);
+        cfg(3, (uint32_t)(4 * SPAD_DEPTH + 1), rd); cfg(4, 4, rd);
+        CHECK(issue_reject(0x0B, 0x03, 0b011, 0, 0) == 0, "exec K max+1 reject");
+        CHECK(issue_cmd(0x0B, 0x06, 0b110, 6, 0, 1, rd) && (rd & 1), "exec K max+1 sets error");
+        cfg(15, 0, rd);
+        cfg(3, 8, rd); cfg(4, 4, rd);
+        // zero-length LD_W safe no-op, no error
+        CHECK(issue_cmd(0x0B, 0x01, 0b011, 0x3,
+                        (0u << 16) | (uint32_t)(SPAD_DEPTH + 500), 0, rd),
+              "zero len noop resp");
+        CHECK(issue_cmd(0x0B, 0x06, 0b110, 6, 0, 1, rd) && !(rd & 1), "zero len no error");
+        // k=0 EXEC safe no-op
+        cfg(3, 0, rd);
+        CHECK(issue_cmd(0x0B, 0x03, 0b011, 0, 0, 0, rd), "k0 exec noop resp");
+        CHECK(issue_cmd(0x0B, 0x06, 0b110, 6, 0, 1, rd) && !(rd & 1), "k0 exec no error");
+        // N=0 EXEC safe no-op
+        cfg(3, 8, rd); cfg(4, 0, rd);
+        CHECK(issue_cmd(0x0B, 0x03, 0b011, 0, 0, 0, rd), "n0 exec noop resp");
+        CHECK(issue_cmd(0x0B, 0x06, 0b110, 6, 0, 1, rd) && !(rd & 1), "n0 exec no error");
+        // invalid READ column
+        cfg(3, 8, rd); cfg(4, 4, rd);
+        CHECK(issue_reject(0x0B, 0x04, 0b110, 4, 0) == 0, "read col>=N reject");
+        // invalid READ raw selector with col>=N
+        CHECK(issue_reject(0x0B, 0x04, 0b110, 0x14, 0) == 0, "read raw col>=N reject");
+        // invalid READ selector upper bits
+        CHECK(issue_reject(0x0B, 0x04, 0b110, 0x20, 0) == 0, "read upper bits reject");
+        // invalid BIAS column
+        CHECK(issue_reject(0x0B, 0x05, 0b011, 16, 0) == 0, "bias col>=16 reject");
+        // invalid CFG index
+        CHECK(issue_reject(0x0B, 0x00, 0b011, 16, 0) == 0, "cfg idx>=16 reject");
+        // invalid PERF selector
+        CHECK(issue_reject(0x0B, 0x06, 0b110, 7, 0) == 0, "perf sel>=7 reject");
+        // invalid funct7
+        CHECK(issue_reject(0x0B, 0x07, 0b011, 0, 0) == 0, "funct7>=7 reject");
+        // CFG old-value return and reserved registers.
+        cfg(15, 0, rd);
+        cfg(7, 0x12345678u, rd);
+        cfg(7, 0x12345678u, rd);
+        CHECK(rd == 0x12345678u, "cfg write/readback old value");
+        cfg(11, 0xDEADBEEFu, rd);
+        cfg(11, 0, rd);
+        CHECK(rd == 0, "reserved cfg reads 0");
+        // Alternate shift slot is readable/writable and not auto-selected.
+        cfg(6, 3u, rd);
+        cfg(6, 3u, rd);
+        CHECK(rd == 3u, "cfg6 writable");
+        // BIAS_WR column 15 valid (MAX_COLS=16), READ still rejects col>=N.
+        CHECK(issue_cmd(0x0B, 0x05, 0b011, 15, 0x55, 0, rd), "bias col15 accepted");
+    }
+
+    // Directed 6: reset-anywhere mid-DMA.
+    reset_dut();
+    {
+        mem_latency = 20;
+        for (int i = 0; i < 64; i++) mem[i] = (uint32_t)i;
+        uint32_t rd;
+        // start LD_A directly (cfg K/N not needed for LD) but drive manually then reset
+        for (int w = 0; w < 50; w++) {
+            dut->cmd_valid = 0; dut->cmd_opcode = 0x0B; dut->cmd_funct7 = 0x02;
+            dut->cmd_funct3 = 0b011; dut->cmd_rs1 = 0; dut->cmd_rs2 = (8u << 16) | 0; dut->cmd_rd = 0;
+            mem_tick(); dut->clk = 0; dut->eval();
+            if (dut->cmd_ready) break;
+            dut->clk = 1; dut->eval();
+        }
+        dut->cmd_valid = 1; mem_tick(); dut->clk = 1; dut->eval();
+        mem_tick(); dut->clk = 0; dut->eval(); dut->cmd_valid = 0;
+        tick(3);
+        // assert reset mid-transfer
+        dut->clk = 0; dut->reset = 1; dut->cmd_valid = 0;
+        dut->mem_req_ready = 1; dut->mem_resp_valid = 0; dut->mem_resp_rdata = 0;
+        dut->eval(); dut->clk = 1; dut->eval();
+        dut->clk = 0; dut->reset = 0; dut->eval();
+        mem_resp_due = -1; mem_req_pending = 0;
+        mem_latency = 1;
+        tick(2);
+        // after reset accept a new CFG command
+        cfg(3, 4, rd);
+        cfg(4, 4, rd);
+        CHECK(issue_cmd(0x0B, 0x06, 0b110, 6, 0, 1, rd) && !(rd & 1), "reset clears error/state");
+    }
+
+    // Directed 7: reset mid-EXEC.
+    reset_dut();
+    {
+        const int K = 32, N = 12, SHIFT = 2;
+        const int WPR = (K + 3) / 4;
+        std::uniform_int_distribution<int> dist(-128, 127);
+        std::vector<int8_t> input(K), w((size_t)N * K);
+        for (int i = 0; i < K; i++) input[i] = (int8_t)dist(rng);
+        for (auto &v : w) v = (int8_t)dist(rng);
+        mem_write_vec(0x100, input, WPR * 4);
+        for (int n = 0; n < N; n++) {
+            std::vector<int8_t> row(w.begin() + (size_t)n * K,
+                                    w.begin() + (size_t)(n + 1) * K);
+            mem_write_vec(0x1000 + (uint32_t)n * WPR * 4, row, WPR * 4);
+        }
+        uint32_t rd;
+        cfg(3, K, rd); cfg(4, N, rd); cfg(5, SHIFT, rd);
+        for (int n = 0; n < N; n++) bias(n, 100 * n);
+        load_a(0x100, 0, WPR);
+        load_w(0x1000, WPR, (uint32_t)(N * WPR));
+        // Start EXEC and advance a few cycles into the compute pipeline.
+        start_cmd(0x0B, 0x03, 0b011, 0, (uint32_t)(WPR << 16) |
+                  (uint32_t)(WPR * (1 + N) + 16), 0);
+        tick(12);
+        CHECK(!dut->resp_valid, "exec still running before reset");
+        reset_pulse();
+        tick(3);
+        CHECK(!dut->resp_valid && !dut->mem_req_valid, "reset aborts exec cleanly");
+        // Fresh command sequence after reset must work (state fully cleared).
+        cfg(3, K, rd); cfg(4, N, rd); cfg(5, SHIFT, rd);
+        for (int n = 0; n < N; n++) bias(n, -7 * n);
+        load_a(0x100, 0, WPR);
+        load_w(0x1000, WPR, (uint32_t)(N * WPR));
+        exec_cmd(0, WPR, (uint32_t)(WPR * (1 + N) + 16));
+        for (int n = 0; n < N; n++) {
+            int64_t acc = 0;
+            for (int k = 0; k < K; k++)
+                acc += (int64_t)input[k] * (int64_t)w[(size_t)n * K + k];
+            int64_t raw = acc - 7 * n;
+            int64_t v = raw >> SHIFT;
+            if (v < 0) v = 0;
+            if (v > 127) v = 127;
+            int32_t got = (int32_t)(int8_t)(read_out(n) & 0xFF);
+            uint32_t gotraw = read_raw(n);
+            CHECK(got == (int32_t)v, "post-reset EXEC result");
+            CHECK((int32_t)gotraw == (int32_t)raw, "post-reset EXEC raw");
+        }
+    }
+
+    // Directed 8: reset mid-READ response (resp_valid pending, resp_ready=0).
+    reset_dut();
+    {
+        uint32_t rd;
+        cfg(3, 4, rd); cfg(4, 4, rd); cfg(5, 0, rd);
+        // Start READ and hold resp_ready low so the response is pending.
+        start_cmd(0x0B, 0x04, 0b110, 0, 0, 10);
+        tick(1);
+        CHECK(dut->resp_valid, "read response pending before reset");
+        reset_pulse();
+        tick(2);
+        CHECK(!dut->resp_valid, "reset aborts read response");
+        // Accelerator accepts a new command after reset mid-READ.
+        cfg(3, 8, rd);
+        CHECK(rd == 0, "cfg after reset-mid-READ returns reset value");
+        CHECK(issue_cmd(0x0B, 0x06, 0b110, 6, 0, 1, rd) && !(rd & 1),
+              "no stale error after reset-mid-READ");
+    }
+
+    // Directed 9: constrained-random command sequences vs integer reference.
+    // 2,100 sequences exercise random K/N/shift, random packed data/biases,
+    // random software/reserved CFG traffic, random bias/READ orders, weight
+    // reuse across EXEC, interleaved rejected commands, and random DMA
+    // latency/backpressure. Every output and raw value is checked.
+    run_random_sequences(rng, 2100);
+
+    printf("SUMMARY tests=%ld errors=%ld seed=%u random_sequences=%ld %s\n",
+           tests, errors, seed, random_sequences, errors ? "FAIL" : "ALL PASS");
+#ifdef TB_COVERAGE
+    Verilated::threadContextp()->coveragep()->write("coverage.dat");
+#endif
+    delete dut;
+    return errors ? 1 : 0;
 }

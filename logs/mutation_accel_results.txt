@@ -1,0 +1,6 @@
+shift-slot :: errors=13167 :: FIRST=FAIL: full N16K784 out[0] got=127 exp=0
+bias-skip :: errors=15125 :: FIRST=FAIL: K=1 out[0] got=42 exp=127
+opcode-any :: errors=896 :: FIRST=FAIL: wrong opcode no resp
+clear-acc-off :: errors=24348 :: FIRST=FAIL: K=2 raw[0] got=-3676 exp=-3761
+raw-select-off :: errors=27119 :: FIRST=FAIL: K=1 raw[0] got=127 exp=2484
+waddr-ktile-zero :: errors=25966 :: FIRST=FAIL: K=8 out[0] got=0 exp=127

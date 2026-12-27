@@ -140,6 +140,10 @@ def l1():
                                                  R.REM(5, 1, 2), R.REMU(6, 1, 2)])
     check("L1 LUI", [R.LUI(1, 0x12345)])
     check("L1 AUIPC", [R.AUIPC(1, 1)])
+    # AUIPC must add the PC of the AUIPC instruction itself, not zero.
+    check("L1 AUIPC pc+4", [R.ADDI(0, 0, 0), R.AUIPC(1, 0x12345)])
+    check("L1 AUIPC pc+16", [R.ADDI(0,0,0)]*3 + [R.AUIPC(1, 0x7FFFF)])
+    check("L1 AUIPC pc+20", [R.ADDI(0,0,0)]*4 + [R.AUIPC(1, 0xFFF)])
 
 
 def l2():

@@ -13,11 +13,11 @@ All arithmetic is integer. The design is single-clock, synchronous reset, no clo
 | `ARRAY_N` | 4 | MAC array dimension (ARRAY_N x ARRAY_N output-stationary PEs) |
 | `DATA_W` | 8 | INT8 data width |
 | `ACC_W` | 32 | Accumulator width (INT32) |
-| `SPAD_DEPTH` | 1024 | Scratchpad depth in 32-bit words |
+| `SPAD_DEPTH` | 4096 | Scratchpad depth in 32-bit words (default; 16 KiB) |
 | `XLEN` | 32 | Host core register width |
 
 Derived:
-- `SPAD_ADDR_W = $clog2(SPAD_DEPTH)` — width of every scratchpad address/length field.
+- `SPAD_ADDR_W = $clog2(SPAD_DEPTH)` — internal scratchpad address width (must be <= 16).
 
 ## 3. Block diagram
 
@@ -94,16 +94,16 @@ Each command requires a specific `{xd, xs1, xs2}` pattern. A malformed pattern i
 | BIAS_WR | 0 | 1 | 1 | rs1 = column index, rs2 = INT32 bias value |
 | PERF_RD | 1 | 1 | 0 | rs1 = counter select, rd = response dest |
 
-Any other `{xd,xs1,xs2}` for a given command, or any command with `funct7` outside 0x00..0x06, is **rejected**.
+Any other `{xd,xs1,xs2}` for a given command, or any command with `funct7` outside 0x00..0x06, or any command whose operand range check fails (section 4.3), is **rejected**: no architectural state changes, the sticky error flag is set, and **no response is emitted**. Every accepted command produces exactly one response (CFG/BIAS_WR/LD/EXEC acknowledge with data 0; READ/PERF_RD return their selected value).
 
 ## 5. Operand packing
 
-Scratchpad addresses and lengths are `SPAD_ADDR_W` bits, derived from `SPAD_DEPTH` via `$clog2`. Memory addresses are byte addresses, word-aligned (low 2 bits must be 0).
+Scratchpad addresses and lengths are validated as 16-bit command fields (`rs2[31:16]` length, `rs2[15:0]` destination / weight / output address; `rs1` input or memory address). Internally the RTL slices them to `SPAD_ADDR_W = $clog2(SPAD_DEPTH)` bits only after the range check in section 4.3 proves they fit. Memory addresses are byte addresses, word-aligned (low 2 bits must be 0).
 
 ### LD_W / LD_A packing (rs2)
 ```
-rs2[31:16] = length  (number of 32-bit words to transfer, SPAD_ADDR_W bits used)
-rs2[15:0]  = spad destination address (SPAD_ADDR_W bits used)
+rs2[31:16] = length  (number of 32-bit words to transfer, 16-bit field validated against SPAD_DEPTH)
+rs2[15:0]  = spad destination address (16-bit field validated against SPAD_DEPTH)
 ```
 - `length == 0` is a defined safe no-op (DMA does nothing, command retires, no error).
 - Address+length must not exceed `SPAD_DEPTH`; out-of-range is rejected with the sticky error flag.
@@ -124,38 +124,39 @@ rs1 = select index, rd = response register destination.
 
 ## 6. Configuration registers (CFG)
 
+All CFG accesses are word-wide registers. Indices 0..10 are readable and writable; a CFG command returns the **old** value in the response. Indices 11..14 are reserved: reads return 0, writes are ignored (the command is still accepted and acknowledged). Index 15 is a status/clear latch: a write clears the sticky error flag; it reads 0 and stores nothing.
+
 Index | Name | Meaning
 ------|------|--------
-0 | `CFG_INPUT_BASE` | memory byte base of input vector
-1 | `CFG_WEIGHT_BASE` | memory byte base of weight matrix
-2 | `CFG_OUTPUT_BASE` | memory byte base for output
-3 | `CFG_K` | input features (K)
-4 | `CFG_N` | output features (N)
-5 | `CFG_SHIFT1` | post-process arithmetic shift for layer 1
-6 | `CFG_SHIFT2` | post-process arithmetic shift for layer 2
-7 | `CFG_TILE_K` | tile K dimension for EXEC tiling
-8 | `CFG_SCRATCH_W` | scratchpad region for weights
-9 | `CFG_SCRATCH_A` | scratchpad region for activations
-10 | `CFG_SCRATCH_O` | scratchpad region for outputs
-11..15 | reserved | reads return 0, writes ignored
+0 | `CFG_INPUT_BASE` | software bookkeeping (not read by hardware)
+1 | `CFG_WEIGHT_BASE` | software bookkeeping (not read by hardware)
+2 | `CFG_OUTPUT_BASE` | software bookkeeping (not read by hardware)
+3 | `CFG_K` | active input features K (used by EXEC validation/arithmetic)
+4 | `CFG_N` | active output features N (used by EXEC/READ validation)
+5 | `CFG_SHIFT` | active post-process arithmetic shift (sampled by EXEC)
+6 | `CFG_SHIFT_ALT` | alternate shift slot; readable/writable, never auto-selected
+7 | `CFG_TILE_K` | software bookkeeping (not read by hardware)
+8 | `CFG_SCRATCH_W` | software bookkeeping (not read by hardware)
+9 | `CFG_SCRATCH_A` | software bookkeeping (not read by hardware)
+10 | `CFG_SCRATCH_O` | software bookkeeping (not read by hardware)
+11..14 | reserved | reads return 0, writes ignored
+15 | `CFG_CLEAR_ERROR` | write clears sticky error; reads 0
 
 ## 7. Memory map (host memory, accessed by DMA)
 
-The DMA reads from host memory through the mem port. Layout is set by the driver via CFG:
+The accelerator memory port is read-only DMA driven by LD_W/LD_A. The memory addresses are carried directly in the command operands: LD_W/LD_A `rs1` is the byte source address; EXEC reads input and weight data from the scratchpad. CFG[0..2] are software bookkeeping only and are not dereferenced by hardware.
 
-- input vector at `CFG_INPUT_BASE`, K bytes (INT8)
-- weight matrix at `CFG_WEIGHT_BASE`, N x K bytes (row-major, INT8)
-- output at `CFG_OUTPUT_BASE`, N bytes (INT8)
-
-The accelerator DMA only performs reads from memory for LD_W/LD_A; results are written to the output buffer in the accelerator and read back via READ, or the driver may DMA them out. For this design the accelerator writes outputs to its own output buffer; READ returns them through the response path (and the driver stores to memory).
+- LD_A source: activation/input bytes, packed 4 INT8 lanes per 32-bit word, `ceil(K/4)` words (little-endian byte lanes).
+- LD_W source: N weight rows, each row packed into `ceil(K/4)` words, row-major over output columns.
+- EXEC output: `ceil(N/4)` packed output words are written to the output scratchpad address given in `rs2[15:0]`, and the same results populate `out_buf`/`raw_buf` for READ. The DMA never writes host memory; the host/driver reads results via READ and stores them with ordinary stores.
 
 ## 8. Scratchpad
 
 - Dual bank, single clock, synchronous read, write-through.
-- Depth `SPAD_DEPTH` words of 32 bits.
-- Every address/length field is `SPAD_ADDR_W = $clog2(SPAD_DEPTH)` bits.
-- **Elaboration-time guard:** if `SPAD_ADDR_W` exceeds the instruction field width used to carry a spad address/length, elaboration fails with `$error`. No silent overflow.
-- Maximum supported depth: bounded by the field width (16 bits in the rs2 packing above => up to 65536 words); with SPAD_DEPTH=1024, `SPAD_ADDR_W=10`.
+- Depth `SPAD_DEPTH` words of 32 bits; default 4096 (16 KiB), enough to hold the full 784->16->10 weight set (3136 + 40 words) plus input/output buffers.
+- Address/length fields occupy 16 bits in the command encoding. Internal addresses use `SPAD_ADDR_W = $clog2(SPAD_DEPTH)` bits and are range-checked before truncation.
+- **Elaboration-time guard:** `SPAD_ADDR_W <= 16` (i.e. `SPAD_DEPTH <= 65536`), else elaboration fails with `$error`. No silent overflow.
+- Maximum supported depth is 65536 words (16-bit fields).
 - Out-of-range scratchpad requests (address or address+length > SPAD_DEPTH) are rejected: no state change, sticky error flag set.
 
 The scratchpad is written so a vendor SRAM macro can be swapped in behind a wrapper; the behavioral model is a register array. Wrapper interface: `spad_addr`, `spad_wdata`, `spad_we`, `spad_rdata`.
@@ -172,12 +173,12 @@ The scratchpad is written so a vendor SRAM macro can be swapped in behind a wrap
 ## 10. Post-processing
 
 Fused, per output element:
-1. Bias add: `acc + bias[col]` (INT32 + INT32, computed in 33-bit-safe intermediate)
+1. Bias add: `acc + bias[col]` computed in a 33-bit-safe intermediate and saturated to signed INT32 (`INT32_MIN..INT32_MAX`) before the shift
 2. Arithmetic right shift by `shift` (defined rounding: floor toward negative infinity, i.e. standard arithmetic shift)
 3. ReLU: `max(0, x)`
-4. INT8 saturation: clamp to [-128, 127]
+4. INT8 saturation: clamp to [0, 127] (production range after ReLU is 0..127)
 
-Bias applied exactly once, before the final tile of a multi-tile accumulation (handled by the FSM's `clear_acc`/preserve semantics).
+MAC accumulation and bias addition are separate stages in this implementation: the MAC array accumulates only the dot product for all K tiles (accumulator cleared per output group), then the post-process stage adds the per-column INT32 bias once per output element. The bias is therefore applied exactly once per output and never accumulated. `raw_buf` stores the low 32 bits of `acc + bias` (two's-complement wrap) for debugging; `out_buf` stores the post-processed result from the saturated 33-bit add as a signed 8-bit value (0..127).
 
 ## 11. DMA fetch engine
 
@@ -195,12 +196,13 @@ Bias applied exactly once, before the final tile of a multi-tile accumulation (h
 ## 13. Performance counters (hardware, independent of host mcycle)
 
 Readable via PERF_RD:
-1. `total_busy_cycles` — cycles the accelerator is not IDLE
-2. `dma_cycles` — cycles spent waiting on/servicing the mem port
-3. `mac_cycles` — cycles the MAC array is computing
-4. `stall_cycles` — cycles stalled on mem backpressure or resp backpressure
-5. `commands_retired` — number of commands completed
-6. `dma_words_moved` — number of 32-bit words transferred by DMA
+1. `total_busy_cycles` — cycles the accelerator is not IDLE (DMA + EXEC + response state)
+2. `dma_cycles` — cycles in LD_RUN or LD_WAIT (memory request/handshake and response wait)
+3. `mac_cycles` — cycles in EX_MAC_RUN (MAC array computing)
+4. `stall_cycles` — cycles where a DMA request or response transfer was held off by `mem_req_ready=0` or `resp_ready=0`
+5. `commands_retired` — accepted commands whose response handshake completed
+6. `dma_words_moved` — number of DMA response words written into the scratchpad
+7. `error` — sticky error flag (selector 6, not a counter)
 
 All counters saturate at 2^32-1 rather than wrapping silently.
 
@@ -208,12 +210,13 @@ All counters saturate at 2^32-1 rather than wrapping silently.
 
 - Sticky `error_flag`: set on any rejected command (wrong opcode, malformed funct3, out-of-range spad addr/length, misaligned mem addr, accumulator overflow).
 - Readable via PERF_RD / a dedicated status select.
-- Once set, remains set until cleared by a CFG to the status/clear index (index 15).
-- Rejected commands change no architectural state.
+- Once set, remains set until cleared by a CFG write to index 15 (`CFG_CLEAR_ERROR`).
+- Readable through `PERF_RD` selector 6 (bit 0). CFG[15] reads 0.
+- Rejected commands change no architectural state, update no perf counters except the sticky error flag, and emit no response. Accepted commands (including zero-length DMA, `K==0`/`N==0` EXEC, reserved CFG reads, and zero-load writing outputs) do not set the error flag.
 
 ## 15. Reset-anywhere behavior
 
-Asserting reset mid-DMA, mid-EXEC, or mid-READ returns the accelerator cleanly to IDLE with no stale state: FSM reset, counters unaffected (they are hardware counters, but in-flight ops abort), error flag preserved (it is sticky across reset? No — reset clears error flag too; software re-checks after init). After reset, the accelerator accepts new commands.
+Asserting synchronous reset mid-DMA, mid-EXEC, or mid-READ returns the accelerator cleanly to IDLE with no stale state: FSM returns to IDLE, all config registers, bias/output buffers, scratchpad contents and perf counters reset, and the sticky error flag is cleared. In-flight DMA/EXEC operations abort and produce no response. After reset the accelerator accepts new commands normally.
 
 ## 16. Arithmetic definition (integer-exact)
 
@@ -242,6 +245,11 @@ For every evaluated image: RTL/firmware predictions AND logits must match the Py
 
 - D1 (carried from BUILD_STATE): Tier B host core.
 - D2 (carried): numpy-only training.
-- Arithmetic shift rounding = floor toward negative infinity (standard `>>` on two's complement INT32).
-- num_words==0 and k_len==0 defined as safe no-ops.
-- Bias applied exactly once before the final tile.
+- Arithmetic shift rounding = floor toward negative infinity (standard `>>>` on two's complement INT32).
+- `length == 0` (zero-word DMA) and `K == 0` or `N == 0` (EXEC) are safe no-ops that still respond.
+- Bias is added once per output in the post-process stage (not accumulated).
+- Output clamp is `[0, 127]` after ReLU; accelerators/read paths sign-extend the int8 result to XLEN.
+- READ selector bit 4 selects raw `acc+bias` (int32); bits 3:0 select the column. Unused upper bits are rejected.
+- Reserved CFG indices 11..14 read 0 / ignore writes; CFG[15] only clears the sticky error flag.
+- Perf snapshot reads themselves are accepted commands and increment `commands_retired` when their responses retire.
+- Rejected commands emit no response; the host/driver must not depend on a response for a rejected command.

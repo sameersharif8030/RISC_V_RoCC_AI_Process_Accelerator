@@ -125,6 +125,8 @@ module rv32im_core #(
     // ---------------- MEM/WB ----------------
     logic [4:0]      pend_rd;
     logic [2:0]      pend_funct3;
+    logic            load_resp_valid;
+    logic            mem_store_stall;
     // Last register written by ALU direct writeback; suppresses a load/RoCC
     // response that targets the same register one cycle later (ALU is newer).
     logic [4:0]      last_alu_wb_rd;
@@ -142,6 +144,14 @@ module rv32im_core #(
     logic stall_ifid;
     // Pipeline squash: control-flow change in EX flushes IF/ID.
     logic squash_ifid;
+
+    // RoCC custom-0 handshake: hold EX/IF/ID until the accelerator accepts the
+    // command and returns its response. This prevents dropped commands when
+    // the accelerator is busy and guarantees the response is written back
+    // before any dependent instruction executes.
+    logic [1:0] rocc_state;      // 0 = issue, 1 = wait response
+    logic       custom_complete;
+    logic       custom_stall;
 
     // PC of instruction currently being fetched
     logic [XLEN-1:0] if_pc;
@@ -215,7 +225,9 @@ module rv32im_core #(
     assign imm_uj = {{11{uj_imm[20]}}, uj_imm};
     assign imm_u  = {u_imm, 12'b0};
 
-    assign is_custom0 = (opcode == 7'b0001011);      // 0x0B
+    assign is_custom0 = (opcode == 7'b0001011);      // 0x0B (ID stage)
+    logic ex_is_custom0;
+    assign ex_is_custom0 = (ex_opcode == 7'b0001011); // 0x0B (EX stage)
     assign is_op_imm  = (opcode == 7'b0010011);      // 0x13
     assign is_load    = (opcode == 7'b0000011);
     assign is_store   = (opcode == 7'b0100011);
@@ -234,24 +246,24 @@ module rv32im_core #(
         rs1_val = (rs1 == 5'd0) ? '0 : regfile[rs1];
         rs2_val = (rs2 == 5'd0) ? '0 : regfile[rs2];
         // Forward ALU direct writeback (newest instruction).
-        if (ex_valid && !ex_is_load && !ex_is_store && !ex_is_branch && ex_rd != 5'd0) begin
+        if (ex_valid && !ex_is_load && !ex_is_store && !ex_is_branch && !ex_is_custom0 && ex_rd != 5'd0) begin
             if (ex_rd == rs1 && rs1 != 5'd0) rs1_val = ex_alu_out;
             if (ex_rd == rs2 && rs2 != 5'd0) rs2_val = ex_alu_out;
         end
         // Forward load response (older instruction) if no ALU conflict.
-        if (dmem_resp_valid && pend_rd != 5'd0) begin
-            if (!(ex_valid && !ex_is_load && !ex_is_store && !ex_is_branch && ex_rd != 5'd0 && ex_rd == rs1) &&
+        if (load_resp_valid && pend_rd != 5'd0) begin
+            if (!(ex_valid && !ex_is_load && !ex_is_store && !ex_is_branch && !ex_is_custom0 && ex_rd != 5'd0 && ex_rd == rs1) &&
                 pend_rd == rs1 && rs1 != 5'd0) rs1_val = load_resp_val;
-            if (!(ex_valid && !ex_is_load && !ex_is_store && !ex_is_branch && ex_rd != 5'd0 && ex_rd == rs2) &&
+            if (!(ex_valid && !ex_is_load && !ex_is_store && !ex_is_branch && !ex_is_custom0 && ex_rd != 5'd0 && ex_rd == rs2) &&
                 pend_rd == rs2 && rs2 != 5'd0) rs2_val = load_resp_val;
         end
         // Forward RoCC response (older instruction) if no ALU/load conflict.
         if (rocc_resp_valid && rocc_resp_rd != 5'd0) begin
-            if (!(ex_valid && !ex_is_load && !ex_is_store && !ex_is_branch && ex_rd != 5'd0 && ex_rd == rs1) &&
-                !(dmem_resp_valid && pend_rd != 5'd0 && pend_rd == rs1) &&
+            if (!(ex_valid && !ex_is_load && !ex_is_store && !ex_is_branch && !ex_is_custom0 && ex_rd != 5'd0 && ex_rd == rs1) &&
+                !(load_resp_valid && pend_rd != 5'd0 && pend_rd == rs1) &&
                 rocc_resp_rd == rs1 && rs1 != 5'd0) rs1_val = rocc_resp_data;
-            if (!(ex_valid && !ex_is_load && !ex_is_store && !ex_is_branch && ex_rd != 5'd0 && ex_rd == rs2) &&
-                !(dmem_resp_valid && pend_rd != 5'd0 && pend_rd == rs2) &&
+            if (!(ex_valid && !ex_is_load && !ex_is_store && !ex_is_branch && !ex_is_custom0 && ex_rd != 5'd0 && ex_rd == rs2) &&
+                !(load_resp_valid && pend_rd != 5'd0 && pend_rd == rs2) &&
                 rocc_resp_rd == rs2 && rs2 != 5'd0) rs2_val = rocc_resp_data;
         end
     end
@@ -381,7 +393,7 @@ module rv32im_core #(
         end
         // LUI / AUIPC
         if (ex_opcode == 7'b0110111) ex_alu_out = alu_b;                                              // LUI
-        if (ex_opcode == 7'b0010111) ex_alu_out = alu_a + alu_b;                                      // AUIPC
+        if (ex_opcode == 7'b0010111) ex_alu_out = ex_pc + alu_b;                                     // AUIPC
         // CSR read result (CSRRS/CSRRC/CSRRW return old value)
         if (ex_is_csr) ex_alu_out = csr_rdata;
     end
@@ -439,8 +451,12 @@ module rv32im_core #(
     // Load-use stall: if EX is a load whose response hasn't returned yet,
     // block IF/ID so only one load is outstanding at a time (keeps pend_rd
     // stable when dmem_resp_valid fires).
-    assign stall_ifid = ex_valid && ex_is_load && !dmem_resp_valid;
-    assign squash_ifid = ex_valid && ex_ctrl_flow;
+    assign custom_complete = (rocc_state == 2'd1) && rocc_resp_valid;
+    assign custom_stall    = ex_valid && ex_is_custom0 && !custom_complete;
+    assign mem_store_stall = ex_valid && ex_is_store && !dmem_req_ready;
+    assign stall_ifid      = (ex_valid && ex_is_load && !load_resp_valid) ||
+                             mem_store_stall || custom_stall;
+    assign squash_ifid     = ex_valid && ex_ctrl_flow;
 
     // ---------------- MEM stage: data memory + RoCC response ----------------
     // pend_rd/pend_funct3 latch the load's destination while its response
@@ -461,7 +477,7 @@ module rv32im_core #(
                 pend_funct3 <= ex_funct3;
             end
 
-            if (ex_valid && !ex_is_load && !ex_is_store && !ex_is_branch && (ex_rd != 5'd0)) begin
+            if (ex_valid && !ex_is_load && !ex_is_store && !ex_is_branch && !ex_is_custom0 && (ex_rd != 5'd0)) begin
                 last_alu_wb_we <= 1'b1;
                 last_alu_wb_rd <= ex_rd;
             end else begin
@@ -493,43 +509,44 @@ module rv32im_core #(
         if (reset) begin
             for (int i = 0; i < 32; i++) regfile[i] <= '0;
         end else begin
-            if (ex_valid && !ex_is_load && !ex_is_store && !ex_is_branch && ex_rd != 5'd0)
+            if (ex_valid && !ex_is_load && !ex_is_store && !ex_is_branch && !ex_is_custom0 && ex_rd != 5'd0)
                 regfile[ex_rd] <= ex_is_jal || ex_is_jalr ? ex_pc + 32'd4 : ex_alu_out;
-            if (dmem_resp_valid && pend_rd != 5'd0 &&
-                !(ex_valid && !ex_is_load && !ex_is_store && !ex_is_branch && ex_rd != 5'd0 &&
+            if (load_resp_valid && pend_rd != 5'd0 &&
+                !(ex_valid && !ex_is_load && !ex_is_store && !ex_is_branch && !ex_is_custom0 && ex_rd != 5'd0 &&
                   ex_rd == pend_rd) &&
                 !(last_alu_wb_we && last_alu_wb_rd == pend_rd))
                 regfile[pend_rd] <= load_resp_val;
             if (rocc_resp_valid && rocc_resp_rd != 5'd0 &&
-                !(ex_valid && !ex_is_load && !ex_is_store && !ex_is_branch && ex_rd != 5'd0 &&
+                !(ex_valid && !ex_is_load && !ex_is_store && !ex_is_branch && !ex_is_custom0 && ex_rd != 5'd0 &&
                   ex_rd == rocc_resp_rd) &&
-                !(dmem_resp_valid && pend_rd != 5'd0 && pend_rd == rocc_resp_rd) &&
+                !(load_resp_valid && pend_rd != 5'd0 && pend_rd == rocc_resp_rd) &&
                 !(last_alu_wb_we && last_alu_wb_rd == rocc_resp_rd))
                 regfile[rocc_resp_rd] <= rocc_resp_data;
         end
     end
 
-    // ---------------- RoCC command issue (custom-0) ----------------
-    logic cmd_pending;
-    always_ff @(posedge clk) begin
-        if (reset) begin
-            rocc_cmd_valid <= 1'b0; cmd_pending <= 1'b0;
-        end else begin
-            if (ex_valid && is_custom0 && !cmd_pending && rocc_cmd_ready) begin
-                rocc_cmd_valid <= 1'b1;
-                cmd_pending <= 1'b1;
-            end else if (rocc_cmd_valid && rocc_cmd_ready) begin
-                rocc_cmd_valid <= 1'b0;
-                cmd_pending <= 1'b0;
-            end
-        end
-    end
-
+    // ---------------- RoCC command handshake (custom-0) ----------------
+    // cmd_valid is asserted while the custom-0 instruction sits in EX until
+    // cmd_ready accepts it; then EX waits for the response (one response per
+    // accepted command) before retiring.
+    assign rocc_cmd_valid  = (rocc_state == 2'd0) && ex_valid && ex_is_custom0;
     assign rocc_cmd_funct7 = ex_funct7;
     assign rocc_cmd_funct3 = ex_funct3;
     assign rocc_cmd_rs1    = ex_rs1_val;
     assign rocc_cmd_rs2    = ex_rs2_val;
     assign rocc_cmd_rd     = ex_rd;
+
+    always_ff @(posedge clk) begin
+        if (reset) begin
+            rocc_state <= 2'd0;
+        end else begin
+            unique case (rocc_state)
+                2'd0: if (rocc_cmd_valid && rocc_cmd_ready) rocc_state <= 2'd1;
+                2'd1: if (rocc_resp_valid) rocc_state <= 2'd0;
+                default: rocc_state <= 2'd0;
+            endcase
+        end
+    end
 
     // ---------------- Pipeline observability ----------------
     assign top_ex_alu_out   = ex_alu_out;
@@ -548,11 +565,11 @@ module rv32im_core #(
     logic [4:0] mem_wb_addr;
     logic [XLEN-1:0] mem_wb_val;
     always_comb begin
-        ex_wb_we  = ex_valid && !ex_is_load && !ex_is_store && !ex_is_branch && (ex_rd != 5'd0);
+        ex_wb_we  = ex_valid && !ex_is_load && !ex_is_store && !ex_is_branch && !ex_is_custom0 && (ex_rd != 5'd0);
         mem_wb_we = 1'b0;
         mem_wb_addr = '0;
         mem_wb_val = '0;
-        if (dmem_resp_valid && pend_rd != 5'd0 &&
+        if (load_resp_valid && pend_rd != 5'd0 &&
             !(ex_wb_we && ex_rd == pend_rd) &&
             !(last_alu_wb_we && last_alu_wb_rd == pend_rd)) begin
             mem_wb_we   = 1'b1;
@@ -560,7 +577,7 @@ module rv32im_core #(
             mem_wb_val  = load_resp_val;
         end else if (rocc_resp_valid && rocc_resp_rd != 5'd0 &&
                      !(ex_wb_we && ex_rd == rocc_resp_rd) &&
-                     !(dmem_resp_valid && pend_rd != 5'd0 && pend_rd == rocc_resp_rd) &&
+                     !(load_resp_valid && pend_rd != 5'd0 && pend_rd == rocc_resp_rd) &&
                      !(last_alu_wb_we && last_alu_wb_rd == rocc_resp_rd)) begin
             mem_wb_we   = 1'b1;
             mem_wb_addr = rocc_resp_rd;
@@ -590,13 +607,14 @@ module rv32im_core #(
         end else begin
             if (dmem_req_valid && dmem_req_ready && ex_is_load)
                 dmem_outstanding <= 1'b1;
-            if (dmem_resp_valid)
+            if (load_resp_valid)
                 dmem_outstanding <= 1'b0;
         end
     end
+    assign load_resp_valid = dmem_resp_valid && dmem_outstanding;
     assign ex_is_load  = (ex_opcode == 7'b0000011);
     assign ex_is_store = (ex_opcode == 7'b0100011);
-    assign dmem_req_valid  = ex_valid && (ex_is_load || ex_is_store) && !dmem_outstanding && !cmd_pending;
+    assign dmem_req_valid  = ex_valid && (ex_is_load || ex_is_store) && !dmem_outstanding;
     assign dmem_req_addr   = alu_sum;
     assign dmem_req_wen    = ex_valid && ex_is_store;
     assign dmem_req_wdata  = ex_rs2_val;
@@ -619,7 +637,7 @@ module rv32im_core #(
                 minstret[31:0] <= csr_new_val;
             else if (csr_we && ex_csr_addr == 12'hB82)
                 minstret[63:32] <= csr_new_val;
-            else if (ex_valid && !cmd_pending)
+            else if (ex_valid && !custom_stall)
                 minstret <= minstret + 64'd1;
         end
     end

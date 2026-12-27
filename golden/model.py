@@ -9,10 +9,10 @@ fixing whichever side is wrong (or fixing the spec, logged as a decision).
 
 Arithmetic (INT8 x INT8 -> INT32 accumulate; post-process):
   acc[n]   += (int32)input[k] * (int32)weight[n][k]
-  v         = acc[n] + bias[n]              (33-bit safe intermediate)
+  v         = sat_int32(acc[n] + bias[n])   (33-bit intermediate, saturating)
   v         = v >> shift                    (arithmetic shift, floor toward -inf)
   v         = max(v, 0)                     (ReLU)
-  v         = clamp(v, -128, 127)           (INT8 saturation)
+  v         = clamp(v, -128, 127)           (INT8 saturation; range is 0..127)
   out[n]    = (int8)v
 """
 
@@ -45,13 +45,19 @@ def shift_arith_floor(v: int, s: int) -> int:
     return v >> s
 
 
+def sat_int32(v: int) -> int:
+    """Saturating conversion of a 33-bit signed intermediate to int32."""
+    if v < INT32_MIN:
+        return INT32_MIN
+    if v > INT32_MAX:
+        return INT32_MAX
+    return v
+
+
 def post_process(acc: int, bias: int, shift: int) -> int:
     """Fused post-process for a single output element. Returns INT8."""
-    # 33-bit-safe intermediate: Python ints are arbitrary precision, but we
-    # model the intended 33-bit range explicitly.
-    v = acc + bias
-    if v < INT32_MIN - 128 or v > INT32_MAX + 127:
-        raise OverflowError(f"bias-add intermediate out of 33-bit range: {v}")
+    # 33-bit-safe intermediate, saturated to the int32 range (matches RTL).
+    v = sat_int32(acc + bias)
     v = shift_arith_floor(v, shift)
     v = max(v, 0)  # ReLU
     v = sat8(v)  # INT8 saturation
