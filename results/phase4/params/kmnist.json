@@ -2,14 +2,16 @@
  "dataset": "kmnist",
  "seed": 20261226,
  "input_scale": 127.0,
+ "clip_scheme": "maxabs",
+ "clip_val": 1.0,
  "float_accuracy": 0.6196,
- "quant_accuracy": 0.5894,
+ "quant_accuracy": 0.6177,
  "calibration": {
   "l1": {
-   "shift": 11
+   "shift": 13
   },
   "l2": {
-   "shift": 9
+   "shift": 6
   }
  },
  "layers": [
@@ -12610,7 +12612,7 @@
     626,
     8868
    ],
-   "shift": 11
+   "shift": 13
   },
   {
    "weights": [
@@ -12796,18 +12798,18 @@
     ]
    ],
    "bias": [
-    -203,
-    -61,
-    3356,
-    -359,
-    -1650,
-    842,
-    -699,
-    -1677,
-    -1375,
-    1827
+    -13,
+    -4,
+    214,
+    -23,
+    -105,
+    54,
+    -45,
+    -107,
+    -88,
+    116
    ],
-   "shift": 9
+   "shift": 6
   }
  ]
 }

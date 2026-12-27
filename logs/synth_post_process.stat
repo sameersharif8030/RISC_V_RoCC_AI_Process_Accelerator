@@ -1,0 +1,15 @@
++----------Local Count, excluding submodules.
+        | 
+      385 wires
+     1398 wire bits
+       14 public wires
+      222 public wire bits
+        8 ports
+       84 port bits
+      969 cells
+      322   $_AND_
+      321   $_MUX_
+       87   $_NOT_
+      154   $_OR_
+        9   $_SDFFE_PP0P_
+       76   $_XOR_

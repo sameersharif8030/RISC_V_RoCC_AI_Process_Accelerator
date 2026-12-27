@@ -1,0 +1,21 @@
++----------Local Count, excluding submodules.
+        | 
+     9388 wires
+    67153 wire bits
+      129 public wires
+     1875 public wire bits
+       44 ports
+      676 port bits
+        1 memories
+     1024 memory bits
+    39403 cells
+    15947   $_AND_
+        1   $_DFF_P_
+     4428   $_MUX_
+     1173   $_NOT_
+     7693   $_OR_
+      262   $_SDFFE_PP0N_
+      209   $_SDFFE_PP0P_
+     9653   $_XOR_
+        2   $memrd
+       35   $memwr_v2

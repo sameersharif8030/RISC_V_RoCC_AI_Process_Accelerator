@@ -2,14 +2,16 @@
  "dataset": "fmnist",
  "seed": 20261226,
  "input_scale": 127.0,
+ "clip_scheme": "maxabs",
+ "clip_val": 1.0,
  "float_accuracy": 0.6938,
- "quant_accuracy": 0.5807,
+ "quant_accuracy": 0.6905,
  "calibration": {
   "l1": {
-   "shift": 12
+   "shift": 13
   },
   "l2": {
-   "shift": 7
+   "shift": 9
   }
  },
  "layers": [
@@ -12610,7 +12612,7 @@
     -1926,
     -2210
    ],
-   "shift": 12
+   "shift": 13
   },
   {
    "weights": [
@@ -12796,18 +12798,18 @@
     ]
    ],
    "bias": [
-    1790,
-    -2623,
-    3924,
-    -1120,
-    -1926,
-    2175,
-    3383,
-    156,
-    -3257,
-    -2503
+    123,
+    -181,
+    270,
+    -77,
+    -133,
+    150,
+    233,
+    11,
+    -224,
+    -172
    ],
-   "shift": 7
+   "shift": 9
   }
  ]
 }

@@ -541,7 +541,7 @@ int main(int argc, char **argv) {
         TestCase tc{12, 10, 0x200, 0x1000, 0x300};
         run_case(tc, rng, 2, "timing N10K12");
     }
-    uint32_t pbusy, pdma, pmac, pstall, pcmds, pwords, rd;
+    uint32_t pbusy, pdma, pmac, pstall, pcmds, pwords;
     CHECK(issue_cmd(0x0B, 0x06, 0b110, 0, 0, 11, pbusy), "perf0");
     CHECK(issue_cmd(0x0B, 0x06, 0b110, 1, 0, 11, pdma), "perf1");
     CHECK(issue_cmd(0x0B, 0x06, 0b110, 2, 0, 11, pmac), "perf2");

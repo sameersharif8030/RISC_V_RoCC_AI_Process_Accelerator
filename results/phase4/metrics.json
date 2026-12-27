@@ -4,23 +4,26 @@
     "mnist": {
       "n_test": 10000,
       "float_accuracy": 0.8676,
-      "quant_accuracy": 0.8448,
-      "shift1": 11,
-      "shift2": 8
+      "quant_accuracy": 0.8653,
+      "shift1": 13,
+      "shift2": 6,
+      "clip_scheme": "maxabs"
     },
     "fmnist": {
       "n_test": 10000,
       "float_accuracy": 0.6938,
-      "quant_accuracy": 0.5807,
-      "shift1": 12,
-      "shift2": 7
+      "quant_accuracy": 0.6905,
+      "shift1": 13,
+      "shift2": 9,
+      "clip_scheme": "maxabs"
     },
     "kmnist": {
       "n_test": 10000,
       "float_accuracy": 0.6196,
-      "quant_accuracy": 0.5894,
-      "shift1": 11,
-      "shift2": 9
+      "quant_accuracy": 0.6177,
+      "shift1": 13,
+      "shift2": 6,
+      "clip_scheme": "maxabs"
     }
   }
 }
