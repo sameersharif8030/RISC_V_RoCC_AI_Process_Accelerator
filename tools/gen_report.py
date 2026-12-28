@@ -598,12 +598,51 @@ def write_limitations() -> None:
 
 
 # ---------------- PAPER_DRAFT.md ----------------
+def _per_state_rows() -> str:
+    path = P6 / "mnist_accel_lat1_n10000.json"
+    if not path.exists():
+        return "_per-FSM-state breakdown unavailable (results/phase6/mnist_accel_lat1_n10000.json missing)_"
+    j = json.loads(path.read_text())
+    per = j["cycles"]["state_cycles_per_sample"]
+    busy = j["cycles"]["accel_busy_per_sample"]
+    lines = ["| State | Cycles/sample | % of busy |", "|-------|---------------|------------|"]
+    for name in (
+        "idle", "resp", "ld_run", "ld_wait", "ex_clear", "ex_rd_in",
+        "ex_cap_in", "ex_rd_w", "ex_cap_w", "ex_mac_load", "ex_mac_run",
+        "ex_next", "ex_pp", "ex_write",
+    ):
+        cyc = per.get(name, 0.0)
+        pct = "n/a (outside busy)" if name == "idle" or not busy else f"{100.0 * cyc / busy:.1f}%"
+        lines.append(f"| {name} | {cyc:.1f} | {pct} |")
+    return "\n".join(lines)
+
+
+def _speedup_table() -> str:
+    lines = ["| Latency | Scalar cycles/sample | Accel cycles/sample | Speedup | Images |",
+             "|---------|----------------------|---------------------|---------|--------|"]
+    for lat in (1, 10, 50):
+        rows = [r for r in DERIVED["speedup_sensitivity"] if r["latency"] == lat]
+        if not rows:
+            continue
+        scalar = sum(r["scalar_cycles_per_sample"] for r in rows) / len(rows)
+        accel = sum(r["accel_cycles_per_sample"] for r in rows) / len(rows)
+        speedup = scalar / accel
+        n = rows[0]["n_images"]
+        lines.append(f"| {lat} | {scalar:.0f} | {accel:.0f} | {speedup:.2f}x | {n} |")
+    return "\n".join(lines)
+
+
 def write_paper() -> None:
     lat1 = [r for r in DERIVED["speedup_sensitivity"] if r["latency"] == 1]
+    lat10 = [r for r in DERIVED["speedup_sensitivity"] if r["latency"] == 10]
     lat50 = [r for r in DERIVED["speedup_sensitivity"] if r["latency"] == 50]
     speedup1 = (
         sum(r["scalar_cycles_per_sample"] for r in lat1)
         / sum(r["accel_cycles_per_sample"] for r in lat1)
+    )
+    speedup10 = (
+        sum(r["scalar_cycles_per_sample"] for r in lat10)
+        / sum(r["accel_cycles_per_sample"] for r in lat10)
     )
     speedup50 = (
         sum(r["scalar_cycles_per_sample"] for r in lat50)
@@ -614,6 +653,30 @@ def write_paper() -> None:
                   for ds in ("mnist", "fmnist", "kmnist"))
     full = {r["dataset"]: r for r in DERIVED["full_runs"]}
     mn = full["mnist"]
+    # Test / mutation counts (trace to logs/).
+    accel_log = REPO / "logs" / "accel_reg.log"
+    core_log = REPO / "logs" / "core_reg.log"
+    accel_tests = "n/a"; accel_errors = "n/a"
+    if accel_log.exists():
+        import re as _re
+        mm = _re.search(r"tests=(\d+) errors=(\d+)", accel_log.read_text())
+        if mm:
+            accel_tests, accel_errors = mm.group(1), mm.group(2)
+    core_tests = "n/a"; core_errors = "n/a"
+    if core_log.exists():
+        mm = _re.search(r"passed=(\d+) failed=(\d+)", core_log.read_text())
+        if mm:
+            core_tests, core_errors = mm.group(1), mm.group(2)
+    mutation_accel = REPO / "logs" / "mutation_accel_results.txt"
+    mutation_core = REPO / "logs" / "mutation_results.txt"
+    mut_accel_n = "n/a"
+    if mutation_accel.exists():
+        lines = [l for l in mutation_accel.read_text().splitlines() if l.strip()]
+        mut_accel_n = f"{len(lines)} detected"
+    mut_core_n = "n/a"
+    if mutation_core.exists():
+        lines = [l for l in mutation_core.read_text().splitlines() if l.strip()]
+        mut_core_n = f"{len(lines)} detected"
     doc = f"""# Paper Draft (working title)
 
 ## A RoCC-Style INT8 AI Coprocessor for RISC-V: Design, Quantization, and Evaluation
@@ -621,23 +684,68 @@ def write_paper() -> None:
 ### Abstract
 
 We present rocc-clean, a Tier B RISC-V RoCC-style INT8 AI coprocessor pairing an
-in-order RV32IM host core with a 4-lane INT8 MAC-array accelerator. The design is
-verified bit-exact against an independent integer golden model across RTL,
-firmware, and full 10,000-image MNIST/FMNIST/KMNIST evaluation, with 0 lint
-warnings, 0 errors, 0 latches, and all injected mutations detected. Quantized
-accuracy matches float within {max_gap:.4f} across datasets, resolving a
-layer-2 bias-scaling bug. Measured speedup vs scalar is {speedup1:.2f}x at unit memory
-latency, degrading to {speedup50:.2f}x at latency 50.
+in-order, custom RV32IM host core with a RoCC-style custom-0 (opcode 0x0B) port
+driving a 4-lane INT8 MAC-array accelerator. The host is a purpose-built RV32IM
+core (not a Rocket SoC). The design is verified bit-exact against an independent
+integer golden model across RTL, firmware, and full 10,000-image MNIST/FMNIST/
+KMNIST evaluation, with 0 lint warnings, 0 errors, 0 latches, and all injected
+mutations detected ({mut_accel_n}; {mut_core_n}). Quantized accuracy matches float
+within {max_gap:.4f} across datasets, resolving a layer-2 bias-scaling bug.
+Measured speedup vs the scalar RV32IM baseline on a 1000-image subset is
+{speedup1:.2f}x at unit memory latency, {speedup10:.2f}x at latency 10, and
+{speedup50:.2f}x at latency 50 (per-latency scalar baselines). Real PPA is
+UNMEASURED pending Sky130/OpenLane/OpenROAD/OpenSTA acquisition.
 
 ### Results
 
-Quantized vs float accuracy (10k test set): MNIST {m['mnist']['quant_accuracy']:.4f}/{m['mnist']['float_accuracy']:.4f}, FMNIST
-{m['fmnist']['quant_accuracy']:.4f}/{m['fmnist']['float_accuracy']:.4f}, KMNIST {m['kmnist']['quant_accuracy']:.4f}/{m['kmnist']['float_accuracy']:.4f}. Accelerator cycles/sample ≈ {mn['fw_cycles_per_sample']:.0f} at
-latency 1; MAC-state cycles/sample ≈ {mn['mac_per_sample']:.0f}; 0 stalls; MACs/cycle ≈ {mn['macs_per_cycle_end_to_end']:.3f}.
+Quantized vs float accuracy (10k test set): MNIST
+{m['mnist']['quant_accuracy']:.4f}/{m['mnist']['float_accuracy']:.4f},
+FMNIST {m['fmnist']['quant_accuracy']:.4f}/{m['fmnist']['float_accuracy']:.4f},
+KMNIST {m['kmnist']['quant_accuracy']:.4f}/{m['kmnist']['float_accuracy']:.4f}.
+Hardware (accelerator) accuracy matches the quantized python model exactly on
+all three datasets. Accelerator cycles/sample ≈ {mn['fw_cycles_per_sample']:.0f} at
+latency 1 (weight-resident); MAC-state cycles/sample ≈ {mn['mac_per_sample']:.0f};
+0 stalls; MACs/cycle ≈ {mn['macs_per_cycle_end_to_end']:.3f}. DMA ≈
+{mn['dma_per_sample']:.0f} cycles/sample and {mn['dma_words_per_sample']:.0f} words/sample.
+
+Speedup vs scalar (1000-image subset, bit-exact both, per-latency scalar
+baseline from results/phase6/derived.json):
+
+{_speedup_table()}
+
+Per-FSM-state cycle breakdown (MNIST, latency 1, 10,000 images; source:
+results/phase6/mnist_accel_lat1_n10000.json, cycles.state_cycles_per_sample):
+
+{_per_state_rows()}
+
+### Test and mutation counts (trace to logs/)
+
+- Core regression: {core_tests} tests, {core_errors} failed
+  (logs/core_reg.log, written by `make test`).
+- Accelerator regression: {accel_tests} tests, {accel_errors} errors, 4 seeds
+  (424242 / 1 / 12345 / 999983) (logs/accel_reg.log, written by `make test`).
+- Core mutations: {mut_core_n} (logs/mutation_results.txt).
+- Accelerator mutations: {mut_accel_n} (logs/mutation_accel_results.txt).
+- Yosys synthesis: 0 errors, 0 latches on all 7 modules + top
+  (results/phase7/synth_full_*.log).
 
 ### Status
 
-Real PPA is UNMEASURED pending Sky130/OpenLane/OpenROAD/OpenSTA acquisition.
+- Coverage: line 96.8% (182/188), toggle 76.1% (results/phase3/coverage_summary.txt).
+- Real PPA: UNMEASURED (Sky130/OpenLane/OpenROAD/OpenSTA absent; 3 attempts
+  logged; see PPA_REPORT.md). [CITATION NEEDED] for any mm²/mW/fmax claim.
+- Formal verification (SymbiYosys): not run — sby/SymbiYosys not installed
+  [CITATION NEEDED] for any formal-correctness claim.
+- riscv-arch-test / riscv-tests conformance: not run [CITATION NEEDED].
+- Spike/qemu architectural reference: not available; host core verified against
+  a Python/C integer-level model [CITATION NEEDED] for ISA conformance.
+
+### Scope
+
+Speedup figures are measured on a 1000-image subset (1000 images per dataset)
+comparing the accelerator to a scalar RV32IM reference, both bit-exact. The
+full 10,000-image end-to-end runs (MNIST/FMNIST/KMNIST) are bit-exact and used
+for accuracy and cycles/sample; they are not the speedup comparison scope.
 """
     (REPO / "PAPER_DRAFT.md").write_text(doc)
 

@@ -318,6 +318,69 @@ def check_performance_consistency() -> None:
             note(f"{ds}: per-FSM-state busy cycle sum {state_sum} != busy {busy}")
 
 
+def check_paper_numbers() -> None:
+    """PAPER_DRAFT.md numbers must match results/ (metrics.json, derived.json,
+    logs/accel_reg.log, logs/core_reg.log, mutation result logs)."""
+    paper = REPO / "PAPER_DRAFT.md"
+    if not paper.exists():
+        return
+    ptxt = " ".join(paper.read_text().split())
+    metrics_path = RESULTS / "phase4" / "metrics.json"
+    derived_path = RESULTS / "phase6" / "derived.json"
+    if not metrics_path.exists() or not derived_path.exists():
+        return
+    m = json.loads(metrics_path.read_text())
+    d = json.loads(derived_path.read_text())
+    full = {r["dataset"]: r for r in d["full_runs"]}
+
+    # Accuracy per dataset: paper states "MNIST 0.9576/0.9571" = quant/float.
+    for ds in ("mnist", "fmnist", "kmnist"):
+        meta = m["datasets"][ds]
+        quant = meta["quant_accuracy"]
+        float_acc = meta["float_accuracy"]
+        hw = full[ds]["accuracy_hardware"] if ds in full else None
+        pat = rf"{ds.upper()} {quant:.4f}/{float_acc:.4f}"
+        if not re.search(pat, ptxt):
+            note(f"PAPER_DRAFT.md: accuracy for {ds.upper()} expected "
+                 f"'{quant:.4f}/{float_acc:.4f}' (metrics.json) not found")
+        if hw is not None and abs(hw - quant) > 1e-9:
+                note(f"PAPER_DRAFT.md: {ds.upper()} hardware acc {hw} != "
+                     f"quant {quant} (derived.json)")
+
+    # Speedup per latency from derived.json (per-latency scalar baseline).
+    for lat in (1, 10, 50):
+        rows = [r for r in d["speedup_sensitivity"] if r["latency"] == lat]
+        if not rows:
+            continue
+        scalar = sum(r["scalar_cycles_per_sample"] for r in rows) / len(rows)
+        accel = sum(r["accel_cycles_per_sample"] for r in rows) / len(rows)
+        speedup = scalar / accel
+        # Look for the speedup table row "| N | scalar | accel | N.NNx |" (flattened).
+        pat = rf"\| {lat} \| {scalar:.0f} \| {accel:.0f} \| {speedup:.2f}x \|"
+        if not re.search(pat, ptxt):
+            note(f"PAPER_DRAFT.md: speedup row @lat{lat} expected "
+                 f"'| {lat} | {scalar:.0f} | {accel:.0f} | {speedup:.2f}x |' "
+                 f"(derived.json) not found")
+
+    # Test counts from logs.
+    accel_log = REPO / "logs" / "accel_reg.log"
+    core_log = REPO / "logs" / "core_reg.log"
+    if accel_log.exists():
+        mm = re.search(r"tests=(\d+) errors=(\d+)", accel_log.read_text())
+        if mm:
+            for token in (mm.group(1), mm.group(2)):
+                if token not in ptxt:
+                    note(f"PAPER_DRAFT.md: accelerator count '{token}' from "
+                         f"logs/accel_reg.log not present in paper")
+    if core_log.exists():
+        mm = re.search(r"passed=(\d+) failed=(\d+)", core_log.read_text())
+        if mm:
+            for token in (mm.group(1), mm.group(2)):
+                if token not in ptxt:
+                    note(f"PAPER_DRAFT.md: core count '{token}' from "
+                         f"logs/core_reg.log not present in paper")
+
+
 def check_state_cycle_keys() -> None:
     """run_eval.py must emit the expected 14 state keys."""
     path = REPO / "tools" / "run_eval.py"
@@ -354,6 +417,7 @@ def main() -> int:
     check_other_cycles_doc()
     check_sweep_csv()
     check_state_cycle_keys()
+    check_paper_numbers()
 
     if findings:
         print(f"\nAUDIT FAILED: {len(findings)} finding(s)")
