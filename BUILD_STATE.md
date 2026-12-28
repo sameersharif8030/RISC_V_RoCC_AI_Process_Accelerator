@@ -195,6 +195,17 @@ phase | status | commit | tag
 ## Blockers
 (none yet)
 
+## PHASE3_PPA Step 0 — Environment probe (blocked at Step 0, not yet started)
+- docker: NOT FOUND (`which docker` -> command not found); cannot run `docker --version`, `docker info` (works without sudo? NO — docker not installed)
+- docker pull hpretl/iic-osic-tools: NOT possible (no docker daemon, no sudo to install)
+- disk free: /dev/nvme0n1p5 134G avail / 172G total / 19% used (`df -h /home`)
+- RAM: 7.1Gi total, 559Mi free, 896Mi available (`free -h`)
+- hpretl/iic-osic-tools image pulled: N/A (no docker)
+- OpenLane/OpenROAD/OpenSTA/Sky130 image pulled: N/A (no docker)
+- Local OpenLane/OpenROAD/OpenSTA: ALL MISSING (per Environment table above)
+- Sky130 PDK: NOT FOUND on filesystem
+=> Step 0 blocked: Docker unavailable and sudo not permitted. Writing NEEDS_USER.md and stopping at Step 0 per PHASE3_PPA.md hard rule #2.
+
 ## TASK 2 — Real waveform (DONE, committed e683391)
 - sim/tb_top_accelerator.cpp: trace support added via -DTB_TRACE build flag
   (VerilatedVcdC, gated behind a build flag; checking logic unchanged).
