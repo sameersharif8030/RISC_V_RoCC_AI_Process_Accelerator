@@ -4,17 +4,17 @@
 For each (SPAD_DEPTH, mem_latency) point:
   1. make sim-accel SPAD_DEPTH=$d   (verify bit-exact regression passes)
   2. yosys synth top_accelerator    (cell + DFF count)
-  3. Record cycles/sample from existing results/phase6 JSONs (lat1 full run),
-     speedup vs scalar baseline 112390.
+  3. Record cycles/sample from results/phase6 JSONs (depth 4096 measured),
+     speedup vs scalar baseline measured at the SAME latency
+     (lat1=112390, lat10=170350, lat50=427950 cycles/sample).
 
 Results written to results/phase2/sweep.csv (tracked in git).
 
 Notes:
-- SPAD_DEPTH is storage-only; it does not change cycles/sample at latency 1.
-- Depths < ~3372 cannot hold layer-1 weights (3136 words) resident, so the
-  full 10,000-image resident eval doesn't apply; such points are marked
-  "reload_required" and carry the reload cycles/sample (18204.4667) when
-  available.
+- SPAD_DEPTH is storage-only; it does not change cycles/sample at a given
+  latency. Depths < ~3372 cannot hold layer-1 weights (3136 words) resident,
+  so such points carry the depth-4096 measured cycles/sample but are marked
+  resident_ok=False (reload mode would apply: 18204 cycles/sample).
 - mem latency affects DMA-dominated states; existing phase6 lat1/10/50 points
   are reused (depth 4096).
 """
@@ -30,7 +30,6 @@ ROOT = Path(__file__).resolve().parents[1]
 P6 = ROOT / "results" / "phase6"
 P2 = ROOT / "results" / "phase2"
 LOG = ROOT / "logs"
-SCALAR_BASELINE = 112390  # mnist scalar lat1 cycles/sample (scalar cycles per sample)
 
 DEPTHS = [256, 512, 1024, 2048, 4096]
 LATENCIES = [1, 10, 50]
@@ -42,6 +41,18 @@ RESIDENT_MIN_DEPTH = 3372  # weights 3136 + input 196 + output 40
 
 def run(cmd, capture=True, **kw):
     return subprocess.run(cmd, check=False, cwd=ROOT, capture_output=capture, text=True, **kw)
+
+
+def load_scalar_baselines() -> dict[int, float]:
+    """Scalar cycles/sample per latency from results/phase6/summary.csv."""
+    baselines = {}
+    with open(P6 / "summary.csv", newline="") as f:
+        for row in csv.DictReader(f):
+            if row["mode"] != "scalar":
+                continue
+            lat = int(row["latency"])
+            baselines[lat] = float(row["fw_cycles_per_sample"])
+    return baselines
 
 
 def sim_accel_ok(depth: int) -> bool:
@@ -135,6 +146,7 @@ def cycles_sample(dataset: str, latency: int, depth: int) -> float | None:
 def main():
     P2.mkdir(parents=True, exist_ok=True)
     LOG.mkdir(parents=True, exist_ok=True)
+    scalar = load_scalar_baselines()
     out = P2 / "sweep.csv"
     rows = []
     header = [
@@ -149,7 +161,8 @@ def main():
         for ds in DATASETS:
             for lat in LATENCIES:
                 cps = cycles_sample(ds, lat, depth)
-                speedup = (SCALAR_BASELINE / cps) if cps else None
+                base = scalar.get(lat)
+                speedup = (base / cps) if (cps is not None and base) else None
                 note = ""
                 if not resident_ok:
                     note = "depth < 3372: layer-1 weights not resident (reload mode)"

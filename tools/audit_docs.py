@@ -128,6 +128,43 @@ def check_other_cycles_doc() -> None:
                  f"!= results other_accel_per_sample {other:.1f}")
 
 
+def check_sweep_csv() -> None:
+    """results/phase2/sweep.csv speedup_vs_scalar must equal the per-latency
+    scalar baseline from results/phase6/derived.json divided by the measured
+    accel cycles/sample (same latency, same dataset)."""
+    sweep = REPO / "results" / "phase2" / "sweep.csv"
+    derived = RESULTS / "phase6" / "derived.json"
+    if not sweep.exists() or not derived.exists():
+        return
+    d = json.loads(derived.read_text())
+    # scalar baseline per latency: accel cycles * speedup = scalar cycles
+    scalar_by_lat = {}
+    accel_by_ds_lat = {}
+    for r in d["speedup_sensitivity"]:
+        lat = r["latency"]; ds = r["dataset"]
+        scalar_by_lat[lat] = r["accel_cycles_per_sample"] * r["speedup"]
+        accel_by_ds_lat[(ds, lat)] = r["accel_cycles_per_sample"]
+    import csv as _csv
+    with open(sweep, newline="") as f:
+        for row in _csv.DictReader(f):
+            ds = row["dataset"]; lat = int(row["mem_latency"])
+            cps = float(row["cycles_per_sample"]) if row["cycles_per_sample"] else None
+            sp = float(row["speedup_vs_scalar"]) if row["speedup_vs_scalar"] else None
+            base = scalar_by_lat.get(lat)
+            accel = accel_by_ds_lat.get((ds, lat))
+            if base is None or accel is None or cps is None or sp is None:
+                continue
+            if abs(accel - cps) > 0.5:
+                note(f"sweep.csv {ds} lat{lat}: cycles/sample {cps} != "
+                     f"derived {accel:.4f}")
+            expected = base / accel
+            if abs(sp - expected) > 0.01:
+                note(f"sweep.csv {ds} lat{lat}: speedup {sp} != "
+                     f"derived {expected:.4f}")
+
+
+
+
 def check_placeholders() -> None:
     docs = [REPO / "README.md", REPO / "VERIFICATION_REPORT.md",
             REPO / "QUANTIZATION_REPORT.md", REPO / "PERFORMANCE_REPORT.md",
@@ -315,6 +352,7 @@ def main() -> int:
     check_performance_consistency()
     check_per_state_table_docs()
     check_other_cycles_doc()
+    check_sweep_csv()
     check_state_cycle_keys()
 
     if findings:

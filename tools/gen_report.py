@@ -160,12 +160,12 @@ def ppa_table() -> str:
 
 # ---------------- README ----------------
 def write_readme() -> None:
-    doc = f"""# rocc-clean
+    doc = f"""# rocc-clean — RISC-V RoCC INT8 AI Coprocessor
 
 RISC-V RoCC-style INT8 AI coprocessor (Tier B): a flat RV32IM host core with a
-custom-0 RoCC port driving a 4-lane INT8 MAC array accelerator, verified bit-exact
-against an independent integer golden model across RTL, firmware, and full
-10,000-image end-to-end evaluation.
+custom-0 RoCC port driving an INT8 MAC array accelerator (ARRAY_N=4), verified
+bit-exact against an independent integer golden model across RTL, firmware, and
+full 10,000-image end-to-end evaluation.
 
 ## Build status (measured)
 
@@ -188,7 +188,7 @@ make report     # regenerate all docs from results/
 ```
 
 See `docs/PHYSICAL_DESIGN.md` for the PPA status and `LIMITATIONS_AND_FUTURE_WORK.md`
-for known gaps. Local commits/tags only; no push/remote.
+for known gaps.
 
 ## Results
 
@@ -213,15 +213,24 @@ def quant_summary() -> str:
 
 
 def perf_summary() -> str:
-    lines = ["| Dataset | Cycles/sample | DMA/sample | MAC/sample | MACs/cycle | Speedup @lat1 |"]
-    lines.append("|---------|---------------|------------|------------|------------|---------------|")
-    speed = {r["dataset"]: r["speedup"] for r in DERIVED["speedup_sensitivity"]
-             if r["latency"] == 1}
+    lines = [
+        ("| Dataset | Cycles/sample | DMA/sample | MAC/sample | MACs/cycle | "
+         "Speedup @lat1 | Speedup @lat10 | Speedup @lat50 |")
+    ]
+    lines.append("|---------|---------------|------------|------------|------------|---------------|--------------|--------------|")
+    sp1 = {r["dataset"]: r["speedup"] for r in DERIVED["speedup_sensitivity"]
+           if r["latency"] == 1}
+    sp10 = {r["dataset"]: r["speedup"] for r in DERIVED["speedup_sensitivity"]
+           if r["latency"] == 10}
+    sp50 = {r["dataset"]: r["speedup"] for r in DERIVED["speedup_sensitivity"]
+           if r["latency"] == 50}
     for r in DERIVED["full_runs"]:
+        ds = r["dataset"]
         lines.append(
-            f"| {r['dataset'].upper()} | {r['fw_cycles_per_sample']:.1f} | "
+            f"| {ds.upper()} | {r['fw_cycles_per_sample']:.1f} | "
             f"{r['dma_per_sample']:.1f} | {r['mac_per_sample']:.1f} | "
-            f"{r['macs_per_cycle_end_to_end']:.3f} | {speed.get(r['dataset'],0):.2f}x |"
+            f"{r['macs_per_cycle_end_to_end']:.3f} | {sp1.get(ds,0):.2f}x | "
+            f"{sp10.get(ds,0):.2f}x | {sp50.get(ds,0):.2f}x |"
         )
     return "\n".join(lines)
 
