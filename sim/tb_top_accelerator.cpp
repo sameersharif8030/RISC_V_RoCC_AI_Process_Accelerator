@@ -33,6 +33,12 @@ static int mem_req_cycles_waited = 0;
 static int mem_resp_due = -1;
 static uint32_t mem_resp_addr = 0;
 
+#ifdef TB_TRACE
+#include "verilated_vcd_c.h"
+static VerilatedVcdC* tfp = nullptr;
+static vluint64_t trace_time = 0;
+#endif
+
 static long tests = 0, errors = 0;
 static long random_sequences = 0;
 #define CHECK(cond, msg) do { tests++; if (!(cond)) { errors++; printf("FAIL: %s\n", msg); } } while (0)
@@ -76,7 +82,13 @@ static void tick(int n = 1) {
     for (int i = 0; i < n; i++) {
         mem_tick();
         dut->clk = 0; dut->eval();
+#ifdef TB_TRACE
+        tfp->dump(trace_time++);
+#endif
         dut->clk = 1; dut->eval();
+#ifdef TB_TRACE
+        tfp->dump(trace_time++);
+#endif
     }
 }
 
@@ -482,6 +494,12 @@ int main(int argc, char **argv) {
     uint32_t seed = argc > 1 ? (uint32_t)strtoul(argv[1], nullptr, 0) : 424242u;
     std::mt19937 rng(seed);
     dut = new Vtop_accelerator;
+#ifdef TB_TRACE
+    Verilated::traceEverOn(true);
+    tfp = new VerilatedVcdC;
+    dut->trace(tfp, 99);
+    tfp->open("trace_accel.vcd");
+#endif
     reset_dut();
 
     // Directed 1: basic K=4,N=4 via memory loads.
@@ -823,6 +841,10 @@ int main(int argc, char **argv) {
 
     printf("SUMMARY tests=%ld errors=%ld seed=%u random_sequences=%ld %s\n",
            tests, errors, seed, random_sequences, errors ? "FAIL" : "ALL PASS");
+#ifdef TB_TRACE
+    tfp->close();
+    delete tfp;
+#endif
 #ifdef TB_COVERAGE
     Verilated::threadContextp()->coveragep()->write("coverage.dat");
 #endif
