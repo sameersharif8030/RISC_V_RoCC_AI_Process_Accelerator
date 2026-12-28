@@ -1,0 +1,46 @@
+dataset,spad_depth,mem_latency,sim_pass,cells,ffs,cycles_per_sample,speedup_vs_scalar,resident_ok,note
+mnist,256,1,True,50008,1135,11049.7167,10.1713,False,depth < 3372: layer-1 weights not resident (reload mode)
+mnist,256,10,True,50008,1135,20414.1960,5.5055,False,depth < 3372: layer-1 weights not resident (reload mode)
+mnist,256,50,True,50008,1135,62034.1960,1.8117,False,depth < 3372: layer-1 weights not resident (reload mode)
+fmnist,256,1,True,50008,1135,11049.4979,10.1715,False,depth < 3372: layer-1 weights not resident (reload mode)
+fmnist,256,10,True,50008,1135,20414.0210,5.5055,False,depth < 3372: layer-1 weights not resident (reload mode)
+fmnist,256,50,True,50008,1135,62034.0210,1.8117,False,depth < 3372: layer-1 weights not resident (reload mode)
+kmnist,256,1,True,50008,1135,11049.5792,10.1714,False,depth < 3372: layer-1 weights not resident (reload mode)
+kmnist,256,10,True,50008,1135,20414.1130,5.5055,False,depth < 3372: layer-1 weights not resident (reload mode)
+kmnist,256,50,True,50008,1135,62034.1130,1.8117,False,depth < 3372: layer-1 weights not resident (reload mode)
+mnist,512,1,True,50376,1139,11049.7167,10.1713,False,depth < 3372: layer-1 weights not resident (reload mode)
+mnist,512,10,True,50376,1139,20414.1960,5.5055,False,depth < 3372: layer-1 weights not resident (reload mode)
+mnist,512,50,True,50376,1139,62034.1960,1.8117,False,depth < 3372: layer-1 weights not resident (reload mode)
+fmnist,512,1,True,50376,1139,11049.4979,10.1715,False,depth < 3372: layer-1 weights not resident (reload mode)
+fmnist,512,10,True,50376,1139,20414.0210,5.5055,False,depth < 3372: layer-1 weights not resident (reload mode)
+fmnist,512,50,True,50376,1139,62034.0210,1.8117,False,depth < 3372: layer-1 weights not resident (reload mode)
+kmnist,512,1,True,50376,1139,11049.5792,10.1714,False,depth < 3372: layer-1 weights not resident (reload mode)
+kmnist,512,10,True,50376,1139,20414.1130,5.5055,False,depth < 3372: layer-1 weights not resident (reload mode)
+kmnist,512,50,True,50376,1139,62034.1130,1.8117,False,depth < 3372: layer-1 weights not resident (reload mode)
+mnist,1024,1,True,50961,1143,11049.7167,10.1713,False,depth < 3372: layer-1 weights not resident (reload mode)
+mnist,1024,10,True,50961,1143,20414.1960,5.5055,False,depth < 3372: layer-1 weights not resident (reload mode)
+mnist,1024,50,True,50961,1143,62034.1960,1.8117,False,depth < 3372: layer-1 weights not resident (reload mode)
+fmnist,1024,1,True,50961,1143,11049.4979,10.1715,False,depth < 3372: layer-1 weights not resident (reload mode)
+fmnist,1024,10,True,50961,1143,20414.0210,5.5055,False,depth < 3372: layer-1 weights not resident (reload mode)
+fmnist,1024,50,True,50961,1143,62034.0210,1.8117,False,depth < 3372: layer-1 weights not resident (reload mode)
+kmnist,1024,1,True,50961,1143,11049.5792,10.1714,False,depth < 3372: layer-1 weights not resident (reload mode)
+kmnist,1024,10,True,50961,1143,20414.1130,5.5055,False,depth < 3372: layer-1 weights not resident (reload mode)
+kmnist,1024,50,True,50961,1143,62034.1130,1.8117,False,depth < 3372: layer-1 weights not resident (reload mode)
+mnist,2048,1,True,52088,1147,11049.7167,10.1713,False,depth < 3372: layer-1 weights not resident (reload mode)
+mnist,2048,10,True,52088,1147,20414.1960,5.5055,False,depth < 3372: layer-1 weights not resident (reload mode)
+mnist,2048,50,True,52088,1147,62034.1960,1.8117,False,depth < 3372: layer-1 weights not resident (reload mode)
+fmnist,2048,1,True,52088,1147,11049.4979,10.1715,False,depth < 3372: layer-1 weights not resident (reload mode)
+fmnist,2048,10,True,52088,1147,20414.0210,5.5055,False,depth < 3372: layer-1 weights not resident (reload mode)
+fmnist,2048,50,True,52088,1147,62034.0210,1.8117,False,depth < 3372: layer-1 weights not resident (reload mode)
+kmnist,2048,1,True,52088,1147,11049.5792,10.1714,False,depth < 3372: layer-1 weights not resident (reload mode)
+kmnist,2048,10,True,52088,1147,20414.1130,5.5055,False,depth < 3372: layer-1 weights not resident (reload mode)
+kmnist,2048,50,True,52088,1147,62034.1130,1.8117,False,depth < 3372: layer-1 weights not resident (reload mode)
+mnist,4096,1,True,54208,1151,11049.7167,10.1713,True,
+mnist,4096,10,True,54208,1151,20414.1960,5.5055,True,
+mnist,4096,50,True,54208,1151,62034.1960,1.8117,True,
+fmnist,4096,1,True,54208,1151,11049.4979,10.1715,True,
+fmnist,4096,10,True,54208,1151,20414.0210,5.5055,True,
+fmnist,4096,50,True,54208,1151,62034.0210,1.8117,True,
+kmnist,4096,1,True,54208,1151,11049.5792,10.1714,True,
+kmnist,4096,10,True,54208,1151,20414.1130,5.5055,True,
+kmnist,4096,50,True,54208,1151,62034.1130,1.8117,True,

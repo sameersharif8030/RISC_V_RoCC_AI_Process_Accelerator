@@ -37,6 +37,10 @@ FW_BUILD_DIR = $(FW_DIR)/build
 # Default sim config
 MEM_LATENCY ?= 1
 DATASET ?= mnist
+# Scratchpad depth must match the Verilator -GSPAD_DEPTH RTL parameter and the
+# C++ SPAD_DEPTH macro in sim/tb_top_accelerator.cpp (they are decoupled
+# otherwise, see SPAD_DEPTH=512 root cause in docs/PHASE2_LOG.md).
+SPAD_DEPTH ?= 4096
 
 RTL_FILES = $(RTL_DIR)/mac_pe.sv $(RTL_DIR)/mac_array.sv $(RTL_DIR)/post_process.sv \
 	$(RTL_DIR)/scratchpad.sv $(RTL_DIR)/top_accelerator.sv $(RTL_DIR)/rv32im_core.sv \
@@ -122,7 +126,7 @@ sim: sim-accel sim-system sim-core
 
 sim-accel: $(OBJ_DIR_ACCEL)/Vtop_accelerator__ALL.a
 	@mkdir -p $(LOGS_DIR)
-	$(GPP) -O2 -Wall -Wextra -Werror -Wno-sign-compare -Wno-unused-parameter -std=c++17 -I$(OBJ_DIR_ACCEL) -I$(VERILATOR_INCLUDE) \
+	$(GPP) -O2 -Wall -Wextra -Werror -Wno-sign-compare -Wno-unused-parameter -std=c++17 -DSPAD_DEPTH=$(SPAD_DEPTH) -I$(OBJ_DIR_ACCEL) -I$(VERILATOR_INCLUDE) \
 		$(SIM_DIR)/tb_top_accelerator.cpp $(OBJ_DIR_ACCEL)/Vtop_accelerator__ALL.a \
 		$(VERILATOR_INCLUDE)/verilated.cpp $(VERILATOR_INCLUDE)/verilated_threads.cpp \
 		-o $(OBJ_DIR_ACCEL)/tb_top_accelerator -lpthread 2>&1 | tee $(LOGS_DIR)/build_tb_accel.log
@@ -134,7 +138,7 @@ $(OBJ_DIR_ACCEL)/Vtop_accelerator__ALL.a: $(RTL_DIR)/top_accelerator.sv $(RTL_DI
 	$(RTL_DIR)/mac_array.sv $(RTL_DIR)/post_process.sv $(RTL_DIR)/scratchpad.sv \
 	$(SIM_DIR)/tb_top_accelerator.cpp
 	@mkdir -p $(OBJ_DIR_ACCEL)
-	$(VERILATOR) --cc --top-module top_accelerator --Mdir $(OBJ_DIR_ACCEL) \
+	$(VERILATOR) --cc --top-module top_accelerator -GSPAD_DEPTH=$(SPAD_DEPTH) --Mdir $(OBJ_DIR_ACCEL) \
 		$(RTL_DIR)/top_accelerator.sv $(RTL_DIR)/mac_pe.sv $(RTL_DIR)/mac_array.sv \
 		$(RTL_DIR)/post_process.sv $(RTL_DIR)/scratchpad.sv \
 		$(SIM_DIR)/tb_top_accelerator.cpp 2>&1 | tee $(LOGS_DIR)/verilator_accel.log

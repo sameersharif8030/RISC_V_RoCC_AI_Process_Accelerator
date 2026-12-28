@@ -37,6 +37,15 @@ MUTATIONS = [
     ("waddr-ktile-zero",
      [("                      {32'd0, ex_ktile};",
        "                      64'd0;")]),
+    ("weight-read-off-by-one",
+     [("w_addr_next = w_addr_wide[SPAD_ADDR_W-1:0] + ex_wpr_r[SPAD_ADDR_W-1:0];",
+        "w_addr_next = w_addr_wide[SPAD_ADDR_W-1:0] + ex_wpr_r[SPAD_ADDR_W-1:0] + 1;")]),
+    ("capture-one-cycle-late",
+     [("                    w_word[ex_wcol] <= spad_rdata[31:0];",
+        "                    w_word[ex_wcol] <= 32'd0;")]),
+    ("last-word-skipped",
+     [("                    if (ex_wcol == 2'd3)",
+        "                    if (ex_wcol == 2'd2)")]),
 ]
 
 

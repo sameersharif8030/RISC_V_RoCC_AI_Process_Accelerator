@@ -4,3 +4,6 @@ opcode-any :: errors=896 :: FIRST=FAIL: wrong opcode no resp
 clear-acc-off :: errors=24348 :: FIRST=FAIL: K=2 raw[0] got=-3676 exp=-3761
 raw-select-off :: errors=27119 :: FIRST=FAIL: K=1 raw[0] got=127 exp=2484
 waddr-ktile-zero :: errors=25966 :: FIRST=FAIL: K=8 out[0] got=0 exp=127
+weight-read-off-by-one :: errors=23809 :: FIRST=FAIL: basic identity output
+capture-one-cycle-late :: errors=33003 :: FIRST=FAIL: basic identity output
+last-word-skipped :: errors=6847 :: FIRST=FAIL: basic identity output
