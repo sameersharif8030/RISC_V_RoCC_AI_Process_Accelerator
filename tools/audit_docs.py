@@ -3,7 +3,7 @@
 
 Checks every generated document for:
   1. Numbers trace to results/ (no hardcoded-from-memory claims).
-  2. Test counts match the actual logs (core 1467/0, accel 171080/0).
+  2. Test counts match the actual logs (core 1467/0, accel 171106/0 after Phase 2 Step A).
   3. No stale TODO/TBD/placeholder outside citation slots.
   4. Referenced paths/commands exist.
   5. Table headers are consistent across docs.
@@ -94,8 +94,8 @@ def check_numbers_trace() -> None:
                 except OSError:
                     continue
 
-    required = ["1467", "171080", "0.9576", "0.8561", "0.7776", "0.9571",
-                "0.8596", "0.7817", "14240", "7.892"]
+    required = ["1467", "171106", "0.9576", "0.8561", "0.7776", "0.9571",
+                "0.8596", "0.7817", "11049", "10.17"]
     for req in required:
         if req not in results_text:
             note(f"results/logs does not contain required number '{req}'")

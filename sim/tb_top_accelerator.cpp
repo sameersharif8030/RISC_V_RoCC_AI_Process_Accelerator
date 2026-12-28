@@ -599,6 +599,37 @@ int main(int argc, char **argv) {
         }
     }
 
+    // Directed 4c (Phase 2 step A): pipelined weight reads.
+    // ex_rd_w is merged into ex_cap_w: its counter must read 0 and
+    // ex_cap_w must carry the capture cycles for all ktiles.
+    reset_dut();
+    {
+        const int K = 16, N = 4, SHIFT = 1;
+        const int WPR = (K + 3) / 4;
+        uint32_t rd;
+        cfg(3, K, rd); cfg(4, N, rd); cfg(5, SHIFT, rd);
+        for (int n = 0; n < N; n++) bias((uint32_t)n, 0);
+        load_a(0x100, 0, WPR);
+        load_w(0x200, WPR, (uint32_t)(N * WPR));
+        exec_cmd(0, WPR, (uint32_t)(WPR * (1 + N) + 16));
+        for (int n = 0; n < N; n++) {
+            int8_t got = (int8_t)(read_out(n) & 0xFF);
+            CHECK(got == 0, "stepA out zero");
+        }
+        uint32_t v;
+        // selectors 7..20 -> state indices 0..13 (idle, resp, ld_run,
+        // ld_wait, ex_clear, ex_rd_in, ex_cap_in, ex_rd_w, ex_cap_w,
+        // ex_mac_load, ex_mac_run, ex_next, ex_pp, ex_write).
+        CHECK(issue_cmd(0x0B, 0x06, 0b110, 14, 0, 11, v), "perf sel14 (ex_rd_w)");
+        CHECK(v == 0, "ex_rd_w counter is 0 after merge");
+        CHECK(issue_cmd(0x0B, 0x06, 0b110, 15, 0, 11, v), "perf sel15 (ex_cap_w)");
+        CHECK(v == (uint32_t)(4 * WPR), "ex_cap_w carries merged capture cycles");
+        CHECK(issue_cmd(0x0B, 0x06, 0b110, 12, 0, 11, v), "perf sel12 (ex_rd_in)");
+        CHECK(v == (uint32_t)(WPR - 1u), "ex_rd_in resets between ktiles (first ktile cleared in CLEAR)");
+        CHECK(issue_cmd(0x0B, 0x06, 0b110, 13, 0, 11, v), "perf sel13 (ex_cap_in)");
+        CHECK(v == (uint32_t)(WPR), "ex_cap_in captures one word per ktile");
+    }
+
     // Directed 5: negative tests / sticky error flag.
     reset_dut();
     {

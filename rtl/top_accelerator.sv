@@ -293,6 +293,7 @@ module top_accelerator #(
     // ---------------- Datapath combinational ----------------
     logic [3:0] out_col_c;
     logic [63:0] w_addr_wide;
+    logic [SPAD_ADDR_W-1:0] w_addr_next;
     logic [31:0] ex_wpr_inc;
     logic [31:0] out_word_c;
 
@@ -301,6 +302,9 @@ module top_accelerator #(
         w_addr_wide = {{(64-SPAD_ADDR_W){1'b0}}, ex_w_r} +
                       ({60'd0, out_col_c} * {32'd0, ex_wpr_r}) +
                       {32'd0, ex_ktile};
+        // Address for the next weight word (col+1) of the current ktile;
+        // used to pipeline reads: issue word i+1 while capturing word i.
+        w_addr_next = w_addr_wide[SPAD_ADDR_W-1:0] + ex_wpr_r[SPAD_ADDR_W-1:0];
         ex_wpr_inc = ex_ktile + 32'd1;
     end
 
@@ -340,8 +344,14 @@ module top_accelerator #(
             ST_EX_RD_IN: begin
                 spad_addr = ex_in_r + ex_ktile[SPAD_ADDR_W-1:0];
             end
-            ST_EX_RD_W: begin
+            ST_EX_CAP_IN: begin
+                // Capture the activation word; issue the first weight
+                // word address (col 0) in the same cycle.
                 spad_addr = w_addr_wide[SPAD_ADDR_W-1:0];
+            end
+            ST_EX_CAP_W: begin
+                if (ex_wcol != 2'd3)
+                    spad_addr = w_addr_next[SPAD_ADDR_W-1:0];
             end
             ST_EX_MAC_LOAD: begin
                 mac_w_load = 1'b1;
@@ -574,20 +584,17 @@ module top_accelerator #(
 
                 ST_EX_CLEAR: begin
                     ex_ktile <= 32'd0;
-                    state <= ST_EX_RD_IN;
+                    ex_wcol  <= 2'd0;   // reset before merged read/capture pipeline
+                    state <= ST_EX_CAP_IN;
                 end
 
                 ST_EX_RD_IN: begin
+                    ex_wcol <= 2'd0;
                     state <= ST_EX_CAP_IN;
                 end
 
                 ST_EX_CAP_IN: begin
                     act_word <= spad_rdata[31:0];
-                    ex_wcol <= 2'd0;
-                    state <= ST_EX_RD_W;
-                end
-
-                ST_EX_RD_W: begin
                     state <= ST_EX_CAP_W;
                 end
 
@@ -597,7 +604,7 @@ module top_accelerator #(
                         state <= ST_EX_MAC_LOAD;
                     else begin
                         ex_wcol <= ex_wcol + 2'd1;
-                        state <= ST_EX_RD_W;
+                        state <= ST_EX_CAP_W;
                     end
                 end
 
