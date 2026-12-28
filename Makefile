@@ -204,23 +204,39 @@ $(FW_BUILD_DIR)/%/model_params.h: $(RESULTS_DIR)/phase4/params/%.json $(TOOLS_DI
 	@mkdir -p $(FW_BUILD_DIR)/$*
 	$(PYTHON) $(TOOLS_DIR)/gen_model_header.py --dataset $* --out $@
 
-$(FW_BUILD_DIR)/%/%.elf: $(FW_DIR)/%.c $(FW_DIR)/runtime.c $(FW_DIR)/runtime.h $(FW_DIR)/start.S $(FW_DIR)/linker.ld $(SW_DIR)/rocc_driver.h \
-		$(FW_BUILD_DIR)/%/model_params.h
-	@mkdir -p $(FW_BUILD_DIR)/$*
+# Firmware ELF + binary rules (generated per dataset/binary via $(eval);
+# plain pattern rules with two '%' are not supported by GNU Make).
+define FW_ELF_RULE
+$(FW_BUILD_DIR)/$(1)/$(2).elf: $(FW_DIR)/$(2).c $(FW_DIR)/runtime.c $(FW_DIR)/runtime.h $(FW_DIR)/start.S $(FW_DIR)/linker.ld $(SW_DIR)/rocc_driver.h \
+		$(FW_BUILD_DIR)/$(1)/model_params.h
+	@mkdir -p $(FW_BUILD_DIR)/$(1)
 	$(RISCV_GCC) -march=rv32im_zicsr -mabi=ilp32 -O2 -Wall -Wextra -Werror \
-		-ffreestanding -nostdlib -nostartfiles -I$(FW_DIR) -I$(SW_DIR) -I$(FW_BUILD_DIR)/$* \
-		-T $(FW_DIR)/linker.ld $(FW_DIR)/start.S $(FW_DIR)/runtime.c $(FW_DIR)/$*.c -o $@
-	$(RISCV_OBJCOPY) -O binary $@ $*.bin
+		-ffreestanding -nostdlib -nostartfiles -I$(FW_DIR) -I$(SW_DIR) -I$(FW_BUILD_DIR)/$(1) \
+		-T $(FW_DIR)/linker.ld $(FW_DIR)/start.S $(FW_DIR)/runtime.c $(FW_DIR)/$(2).c -o $$@
+
+$(FW_BUILD_DIR)/$(1)/$(2).bin: $(FW_BUILD_DIR)/$(1)/$(2).elf
+	$(RISCV_OBJCOPY) -O binary $$< $$@
+endef
+
+$(foreach ds,mnist fmnist kmnist,$(eval $(call FW_ELF_RULE,$(ds),mlp_accel)))
+$(foreach ds,mnist fmnist kmnist,$(eval $(call FW_ELF_RULE,$(ds),mlp_scalar)))
+$(foreach ds,mnist fmnist kmnist,$(eval $(call FW_ELF_RULE,$(ds),cycle_proof)))
 
 # reload variant (-DRELOAD_WEIGHTS)
-$(FW_BUILD_DIR)/%/mlp_accel_reload.elf: $(FW_DIR)/mlp_accel.c $(FW_DIR)/runtime.c $(FW_DIR)/runtime.h $(FW_DIR)/start.S \
-		$(FW_DIR)/linker.ld $(SW_DIR)/rocc_driver.h $(FW_BUILD_DIR)/%/model_params.h
-	@mkdir -p $(FW_BUILD_DIR)/$*
+define FW_RELOAD_RULE
+$(FW_BUILD_DIR)/$(1)/mlp_accel_reload.elf: $(FW_DIR)/mlp_accel.c $(FW_DIR)/runtime.c $(FW_DIR)/runtime.h $(FW_DIR)/start.S \
+		$(FW_DIR)/linker.ld $(SW_DIR)/rocc_driver.h $(FW_BUILD_DIR)/$(1)/model_params.h
+	@mkdir -p $(FW_BUILD_DIR)/$(1)
 	$(RISCV_GCC) -march=rv32im_zicsr -mabi=ilp32 -O2 -Wall -Wextra -Werror \
 		-ffreestanding -nostdlib -nostartfiles -DRELOAD_WEIGHTS \
-		-I$(FW_DIR) -I$(SW_DIR) -I$(FW_BUILD_DIR)/$* -T $(FW_DIR)/linker.ld \
-		$(FW_DIR)/start.S $(FW_DIR)/runtime.c $(FW_DIR)/mlp_accel.c -o $@
-	$(RISCV_OBJCOPY) -O binary $@ $*.bin
+		-I$(FW_DIR) -I$(SW_DIR) -I$(FW_BUILD_DIR)/$(1) -T $(FW_DIR)/linker.ld \
+		$(FW_DIR)/start.S $(FW_DIR)/runtime.c $(FW_DIR)/mlp_accel.c -o $$@
+
+$(FW_BUILD_DIR)/$(1)/mlp_accel_reload.bin: $(FW_BUILD_DIR)/$(1)/mlp_accel_reload.elf
+	$(RISCV_OBJCOPY) -O binary $$< $$@
+endef
+
+$(foreach ds,mnist fmnist kmnist,$(eval $(call FW_RELOAD_RULE,$(ds))))
 
 # ---------------------------------------------------------------------------
 # Eval (Phase 6)

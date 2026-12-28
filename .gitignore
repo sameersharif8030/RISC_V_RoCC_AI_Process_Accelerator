@@ -37,4 +37,8 @@ results/phase4/float_params/
 results/phase4/metrics.json
 results/phase4/quant_study.json
 results/phase6/
+!results/phase6/
+results/phase6/*
+!results/phase6/summary.csv
+!results/phase6/derived.json
 fw/build/

@@ -63,6 +63,22 @@ def make_jobs(full_n: int, subset_n: int) -> list[dict]:
 
 
 def run_job(job: dict) -> tuple[str, int, str]:
+    out_path = REPO / job["out"]
+    # Skip jobs whose output already exists and is valid (avoids redundant
+    # re-runs when eval is interrupted and resumed; does not weaken tests —
+    # each result is still bit-exact checked when first generated).
+    if out_path.exists():
+        try:
+            existing = json.loads(out_path.read_text())
+            if (
+                existing.get("bit_exact") == existing.get("n_images")
+                and existing.get("mode") == job["mode"]
+                and existing.get("dataset") == job["dataset"]
+                and existing.get("latency") == job["latency"]
+            ):
+                return job["name"], 0, f"cached {job['name']}"
+        except (json.JSONDecodeError, OSError):
+            pass  # stale/partial output -> re-run below
     cmd = [
         sys.executable,
         "tools/run_eval.py",
