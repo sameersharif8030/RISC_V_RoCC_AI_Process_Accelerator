@@ -167,6 +167,31 @@ phase | status | commit | tag
 - No spike/qemu -> host core verified against Python/C IL model, not an architectural reference model
 - results/phase4/testdata/*.h (~85M tracked) kept; avoid adding larger generated files
 
+## CI workflow (TASK 1)
+- Created `.github/workflows/ci.yml`: `on: push` + `pull_request`, `ubuntu-latest`,
+  `timeout-minutes: 15`, installs `verilator g++ make python3 ruff shellcheck` via apt,
+  runs `make lint`, `make sim-accel`, then the smoke subset:
+  `python3 sim/run_core_tests.py` (core regression 1467 tests) and
+  `obj_dir_accel/tb_top_accelerator 424242` (accelerator regression seed 424242,
+  171106 tests).
+- YAML syntax validated with python3 (`yaml.safe_load` parses cleanly).
+- Every workflow command run locally and green:
+  - `make lint` RC=0 (== LINT ALL CLEAN ==)
+  - `make sim-accel` RC=0
+  - `python3 sim/run_core_tests.py` RC=0 (SUMMARY passed=1467 failed=0)
+  - `obj_dir_accel/tb_top_accelerator 424242` RC=0 (tests=171106 errors=0 ALL PASS)
+- Steps NOT checkable locally (CI-only):
+  - `actions/checkout@v4` (GitHub-hosted checkout action)
+  - `sudo apt-get install` of verilator/ruff/shellcheck (all tools already present
+    locally, versions match: verilator 5.054, ruff 0.17.8, shellcheck present)
+- Full `make test` (all 4 accelerator seeds + core) runs in ~3 min locally, well
+  under the CI 15-min timeout, so the smoke subset is a strict subset of the local
+  run. CI smoke covers: core regression, accelerator build, accelerator seed 424242.
+- NOT covered by CI smoke: accelerator seeds 1/12345/999983 (run locally in `make test`),
+  `make synth` (Yosys), `make report`/`make audit` (gen_report.py + audit_docs.py),
+  firmware build (`make fw`), eval (`make eval`), clean-clone.
+- No CI badge added to README yet (badge may be added only after the first green run on GitHub).
+
 ## Blockers
 (none yet)
 

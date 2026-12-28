@@ -1,0 +1,50 @@
+name: CI
+
+on:
+  push:
+    branches: [ main ]
+  pull_request:
+    branches: [ main ]
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  lint-and-smoke:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Install toolchain
+        run: |
+          sudo apt-get update -y
+          sudo apt-get install -y verilator g++ make python3 ruff shellcheck
+
+      - name: Verify tool versions
+        run: |
+          verilator --version
+          ruff --version
+          shellcheck --version
+          g++ --version | head -1
+          python3 --version
+
+      - name: Run lint (make lint)
+        run: make lint
+
+      - name: Build accelerator testbench (smoke subset)
+        run: make sim-accel
+
+      - name: Run smoke test subset
+        run: |
+          echo "== Core regression (1467 tests) =="
+          python3 sim/run_core_tests.py
+          echo "== Accelerator regression, seed 424242 (171106 tests) =="
+          obj_dir_accel/tb_top_accelerator 424242
+
+      - name: Show smoke result
+        if: always()
+        run: |
+          echo "CI smoke subset complete."
