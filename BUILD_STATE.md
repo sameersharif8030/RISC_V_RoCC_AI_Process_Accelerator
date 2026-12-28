@@ -2,8 +2,8 @@
 ## Run info
 - Start time: 2026-12-25 (Phase 0)
 - Host: Arch Linux, 7 GB RAM
-- Current phase/step: Phase 9 IN-PROGRESS — report generator + audit implemented; final clean regression and tags pending.
-- Last commit hash: a388b15
+- Current phase/step: Phase 9 complete — TASKS 1–4 done; final clean regression and v3.0-prep tag pending.
+- Last commit hash: 0eafa1a (TASK 3); HEAD ahead of origin/main by 4 commits (not pushed).
 - Git state: clean working tree
 
 ## Environment (tool -> found / version / path / MISSING)
@@ -195,7 +195,38 @@ phase | status | commit | tag
 ## Blockers
 (none yet)
 
+## TASK 2 — Real waveform (DONE, committed e683391)
+- sim/tb_top_accelerator.cpp: trace support added via -DTB_TRACE build flag
+  (VerilatedVcdC, gated behind a build flag; checking logic unchanged).
+- Makefile: new `make wave` target builds separate obj_dir_accel_trace with
+  --trace, records seed 424242 run (CFG, LD_W, LD_A, EXEC, READ) to
+  trace_accel.vcd, renders docs/img/waveform.svg via tools/render_wave.py.
+- tools/render_wave.py: reads the VCD (no hand-drawn/invented values), labels
+  figure with run seed 424242, commit hash, signal-group meanings.
+- Verified: `make wave` end-to-end green (tests=171106 errors=0 ALL PASS),
+  lint clean, docs/img/waveform.svg (139867 bytes).
+- Trace (*.vcd) + obj_dir_accel_trace git-ignored (*.vcd, obj_dir*/).
+
+## TASK 3 — Paper draft refresh (DONE, committed 0eafa1a)
+- tools/gen_report.py write_paper(): accuracy per dataset (float/quant/hardware
+  from results/phase4/metrics.json + results/phase6/derived.json),
+  cycles/sample, per-FSM-state breakdown (mnist_accel_lat1_n10000.json),
+  speedup @lat1/10/50 using per-latency scalar baselines (lat1=112390,
+  lat10=170350, lat50=427950 -> 10.17x/8.34x/6.90x), test counts (1467 core,
+  171106 accel from logs/), mutation counts (11 core, 9 accel from
+  logs/mutation_*.txt), coverage, UNMEASURED PPA. Host described as custom
+  RV32IM core with RoCC-style port (not Rocket SoC); speedup scope = 1000-image
+  subset. [CITATION NEEDED] slots for unverified claims.
+- tools/audit_docs.py: new check_paper_numbers() verifying accuracy, speedup
+  rows, and test counts against results/logs. Audit passes 0 findings.
+
+## TASK 4 — Scoping notes (DONE, committed 0eafa1a)
+- docs/FUTURE_VERIFICATION_SCOPE.md: (a) riscv-arch-test/riscv-tests requirements
+  vs rv32im_core.sv implementation with effort estimate + missing features;
+  (b) SymbiYosys formal check needs (tools, properties, effort); (c) ranked
+  recommendation. Unverified items marked "not verified".
+
 ## Mutation checks (all detected, all reverted)
 - RTL leaf: mac_pe 272108 errs; mac_array 813400 errs; post_process 137 errs; scratchpad 5665 errs
 - Core: 11/11 detected (ALU-ADD, BEQ/BNE/BLT/BGE/BLTU/BGEU inverted, CSR-mcycle, JAL-JALR, LB-to-LW, store-sz)
-- Accelerator: 6/6 detected (shift-slot, bias-skip, opcode-any, clear-acc-off, raw-select-off, waddr-ktile-zero)
+- Accelerator: 9/9 detected (shift-slot, bias-skip, opcode-any, clear-acc-off, raw-select-off, waddr-ktile-zero, weight-read-off-by-one, capture-one-cycle-late, last-word-skipped)
