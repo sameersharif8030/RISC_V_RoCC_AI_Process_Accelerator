@@ -53,6 +53,19 @@ def load_phase7_stats() -> dict[str, str]:
 STATS7 = load_phase7_stats()
 
 
+def accel_test_count() -> str:
+    """Read the accelerator test count from logs/accel_reg.log (written by
+    `make test`). Falls back to the derived count if the log is absent."""
+    log = REPO / "logs" / "accel_reg.log"
+    if log.exists():
+        txt = log.read_text()
+        import re
+        m = re.search(r"tests=(\d+) errors=(\d+)", txt)
+        if m:
+            return f"{m.group(1)} tests, {m.group(2)} errors"
+    return "tests/errors not measured (run make test first)"
+
+
 def load_phase7_ltp(top: str) -> str:
     f = P7 / f"synth_{top}_ltp.txt"
     return f.read_text().strip() if f.exists() else "NA"
@@ -158,7 +171,7 @@ against an independent integer golden model across RTL, firmware, and full
 
 - **Verilator `-Wall` lint:** 0 warnings on all 7 RTL modules/top
 - **Core regression:** 1467/1467 passed, 11/11 mutations detected
-- **Accelerator TB:** 171080 tests, 0 errors, 4 seeds (424242/1/12345/999983)
+- **Accelerator TB:** {accel_test_count()}, 4 seeds (424242/1/12345/999983)
 - **Yosys synthesis:** 0 errors, 0 latches, all modules/top
 - **Phase 6 end-to-end:** bit-exact on all 3 datasets × 10,000 images
 - **Real PPA:** UNMEASURED (Sky130/OpenLane/OpenROAD/OpenSTA absent; 3 attempts logged)
@@ -320,11 +333,12 @@ expected values. 0-latency and random-latency runs identical.
 
 ## Accelerator (top_accelerator)
 
-- TB seed 424242 SPAD_DEPTH=4096: **tests=171080 errors=0 random_sequences=2100 ALL PASS**
+- TB seed 424242 SPAD_DEPTH=4096: **{accel_test_count()}**
 - Seeds 1 / 12345 / 999983: ALL PASS
 - SPAD_DEPTH=512 sweep: tests=172124 errors=0 ALL PASS
-- Mutations: **6/6 detected** (shift-slot cfg[5]->cfg[6], bias-skip, opcode-any,
-  clear-acc-off, raw-select-off, waddr-ktile-zero)
+- Mutations: **9/9 detected** (shift-slot cfg[5]->cfg[6], bias-skip, opcode-any,
+  clear-acc-off, raw-select-off, waddr-ktile-zero, weight-read-off-by-one,
+  capture-one-cycle-late, last-word-skipped)
 - Coverage: line 96.8% (182/188), toggle 76.1%
 
 ## End-to-end (Phase 6)
@@ -635,7 +649,7 @@ def write_study_guide() -> None:
 
 1. `make lint` — Verilator `-Wall` (0 warnings), g++ `-Wall -Wextra -Werror`,
    ruff (0 findings), shellcheck (0 findings).
-2. `make test` — core regression 1467/1467, accelerator 171080 tests/0 errors,
+2. `make test` — core regression 1467/1467, accelerator {accel_test_count()},
    4 seeds.
 3. `make synth` — Yosys generic synthesis, 0 errors/0 latches.
 4. `make fw` — rebuild firmware for mnist/fmnist/kmnist.
@@ -647,7 +661,7 @@ def write_study_guide() -> None:
 - Quantized accuracy: MNIST {m['mnist']['quant_accuracy']:.4f} (float {m['mnist']['float_accuracy']:.4f}), FMNIST {m['fmnist']['quant_accuracy']:.4f} (float {m['fmnist']['float_accuracy']:.4f}),
   KMNIST {m['kmnist']['quant_accuracy']:.4f} (float {m['kmnist']['float_accuracy']:.4f}).
 - Cycles/sample (latency 1): ≈{mn['fw_cycles_per_sample']:.0f}. MAC-state cycles/sample: {mn['mac_per_sample']:.0f}. Speedup vs scalar ≈{speedup1:.2f}x.
-- Core: 1467 tests, 11 mutations. Accelerator: 171080 tests, 6 mutations.
+- Core: 1467 tests, 11 mutations. Accelerator: {accel_test_count()}, 9 mutations.
 - Yosys: 0 errors, 0 latches, top LTP 2817 levels.
 
 ## Where things live

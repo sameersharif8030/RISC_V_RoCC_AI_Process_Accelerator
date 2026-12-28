@@ -62,6 +62,72 @@ def check_logs() -> None:
         note("logs/accel_reg.log missing (run make test first)")
 
 
+def check_accel_test_count_docs() -> None:
+    """Docs must report the accelerator test count from logs/accel_reg.log,
+    not a hand-typed stale number."""
+    accel_log = REPO / "logs" / "accel_reg.log"
+    if not accel_log.exists():
+        return
+    txt = accel_log.read_text()
+    m = re.search(r"tests=(\d+) errors=(\d+)", txt)
+    if not m:
+        return
+    actual_tests = m.group(1)
+    actual_errors = m.group(2)
+    docs = [REPO / "README.md", REPO / "STUDY_GUIDE.md",
+            REPO / "VERIFICATION_REPORT.md", REPO / "PAPER_DRAFT.md"]
+    for d in docs:
+        if not d.exists():
+            continue
+        dtxt = d.read_text()
+        # Any hand-typed test count must match the actual log.
+        for mm in re.finditer(r"(\d{6})\s*tests", dtxt):
+            n = mm.group(1)
+            if n != actual_tests:
+                note(f"{d.name}: hand-typed accel test count '{n}' != "
+                     f"actual {actual_tests} from logs/accel_reg.log")
+        if "errors=0" in dtxt and actual_errors != "0":
+            note(f"{d.name}: claims errors=0 but log shows errors={actual_errors}")
+
+
+def check_per_state_table_docs() -> None:
+    """PERFORMANCE_REPORT.md per-FSM-state table must match
+    results/phase6/mnist_accel_lat1_n10000.json."""
+    json_path = REPO / "results" / "phase6" / "mnist_accel_lat1_n10000.json"
+    perf = REPO / "PERFORMANCE_REPORT.md"
+    if not json_path.exists() or not perf.exists():
+        return
+    j = json.loads(json_path.read_text())
+    per = j["cycles"]["state_cycles_per_sample"]
+    ptxt = perf.read_text()
+    # Exract each state row from the per-state table and compare.
+    state_rows = re.findall(r"\|\s*(ex_rd_w|ex_cap_w|ex_rd_in|ex_cap_in|ld_run|ld_wait|ex_pp)\s*\|\s*([\d.]+)\s*\|", ptxt)
+    for name, claimed in state_rows:
+        actual = per[name]
+        if abs(float(claimed) - float(actual)) > 0.5:
+            note(f"PERFORMANCE_REPORT.md: per-state {name} claimed {claimed} "
+                 f"!= results {actual:.1f}")
+
+
+def check_other_cycles_doc() -> None:
+    """Any 'other cycles/sample' statement in PERFORMANCE_REPORT.md must
+    match results/phase6/mnist_accel_lat1_n10000.json
+    (other_accel_per_sample)."""
+    json_path = REPO / "results" / "phase6" / "mnist_accel_lat1_n10000.json"
+    perf = REPO / "PERFORMANCE_REPORT.md"
+    if not json_path.exists() or not perf.exists():
+        return
+    j = json.loads(json_path.read_text())
+    other = j["cycles"]["other_accel_per_sample"]
+    ptxt = perf.read_text()
+    m = re.search(r"\(?(\d+)\s*other cycles/sample\)?", ptxt)
+    if m:
+        claimed = float(m.group(1))
+        if abs(claimed - other) > 0.5:
+            note(f"PERFORMANCE_REPORT.md: 'other cycles/sample' claimed {claimed} "
+                 f"!= results other_accel_per_sample {other:.1f}")
+
+
 def check_placeholders() -> None:
     docs = [REPO / "README.md", REPO / "VERIFICATION_REPORT.md",
             REPO / "QUANTIZATION_REPORT.md", REPO / "PERFORMANCE_REPORT.md",
@@ -240,12 +306,15 @@ def main() -> int:
         REPO / "docs" / "PHYSICAL_DESIGN.md",
     ])
     check_logs()
+    check_accel_test_count_docs()
     check_placeholders()
     check_numbers_trace()
     check_table_headers()
     check_spec_vs_rtl_commands()
     check_stale_conclusions()
     check_performance_consistency()
+    check_per_state_table_docs()
+    check_other_cycles_doc()
     check_state_cycle_keys()
 
     if findings:

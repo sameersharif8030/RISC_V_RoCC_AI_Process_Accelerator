@@ -81,3 +81,57 @@ Final Phase 2 state: Step A applied (cycles/sample mnist 14240.74 -> 11056.74,
 saving exactly 3184.0 = ex_rd_w removed). fmnist 14240.56 -> 11049.56; kmnist
 14240.60 -> 11049.60. All bit-exact (200-image smoke). Steps B and C reverted
 (see log for reasons). Stopping per rules: no remaining clear safe change.
+
+# Phase 2b
+
+Task 1 — doc derivation (DONE):
+- tools/gen_report.py: new accel_test_count() reads logs/accel_reg.log (written by
+  make test) instead of hand-typed "171080 tests". README.md, STUDY_GUIDE.md,
+  VERIFICATION_REPORT.md, PAPER_DRAFT.md now derive the count from the log.
+- PERFORMANCE_REPORT.md per-state table already derives from
+  results/phase6/mnist_accel_lat1_n10000.json (state_cycles_per_sample); "other
+  cycles/sample" matches cycles.other_accel_per_sample (6458.5) — verified
+  consistent, not hand-typed.
+
+Task 2 — audit extension (DONE, proven):
+- tools/audit_docs.py: added check_logs(), check_accel_test_count_docs(),
+  check_per_state_table_docs(), check_other_cycles_doc(). Audit passes with 0
+  findings. Proof: sed README.md to a stale "171080 tests" -> AUDIT FAILED (1
+  finding); restore -> AUDIT PASSED.
+
+Task 3 — accelerator mutations (DONE, all caught):
+- sim/run_accel_mutations.py: added weight-read-off-by-one (w_addr_next +1),
+  capture-one-cycle-late (w_word <= 0), last-word-skipped (ex_wcol == 2'd2).
+- All 9 accelerator mutations detected (errors > 0, FAIL on identity output);
+  logs/mut_accel_<name>.log + logs/mutation_accel_results.txt recorded.
+
+Task 4 — SPAD_DEPTH=512 root cause (DONE):
+- Root cause: C++ SPAD_DEPTH macro (default 4096) decoupled from Verilator
+  -GSPAD_DEPTH RTL parameter; testbench ran the full N16K784 layer on an
+  undersized scratchpad. 512 is unsupported by design (full layer needs ~3136
+  words; firmware resident layout needs ~3372).
+- Fix: Makefile couples SPAD_DEPTH (?= 4096) to both -GSPAD_DEPTH and
+  -DSPAD_DEPTH; docs/SPEC.md documents minimum depth ~3372 / default 4096;
+  testbench guard #if SPAD_DEPTH >= 4000 unchanged.
+- Smallest depth passing make test + accel regression: 256 words (128 fails,
+  scratchpad requires power-of-two >= 2). But end-to-end firmware needs >= 4096
+  (resident layout SPAD_W2=3392).
+- SPAD_DEPTH=512 verified passing at coupled macro+parameter.
+
+Task 5 — Step D design-space sweep (DONE, results/phase2/sweep.csv tracked):
+- Points: SPAD_DEPTH 256/512/1024/2048/4096 x mem latency 1/10/50, datasets
+  mnist/fmnist/kmnist.
+- All depths pass sim (bit-exact). SPAD_DEPTH is storage-only: cycles/sample
+  unchanged at each depth (lat1 11049.7, lat10 20414.2, lat50 62034.2).
+- Yosys cell/flop: depth256 50008 cells/1135 ffs; depth512 50376/1139;
+  depth1024 50961/1143; depth2048 52088/1147; depth4096 54208/1151.
+- Speedup vs scalar baseline 112390: 10.17x @lat1, 5.5x @lat10, 1.81x @lat50.
+- Only depth >= ~3372 holds layer-1 weights resident; depths < 3372 force
+  reload mode (18204 cycles/sample).
+- Recommendation: SPAD_DEPTH=4096 (default) — smallest power-of-two depth
+  holding the full layer resident; larger depths add area with no cycles/sample
+  benefit.
+- Step B (DMA overlap): attempted once (cmd_ready during ST_EX_MAC_RUN for LD);
+  incomplete without FSM/TB rework, reverted to keep tree clean. Previously
+  reverted twice (zero gain / broke correctness). Not pursued further per rules.
+

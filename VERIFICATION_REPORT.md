@@ -19,11 +19,12 @@ expected values. 0-latency and random-latency runs identical.
 
 ## Accelerator (top_accelerator)
 
-- TB seed 424242 SPAD_DEPTH=4096: **tests=171080 errors=0 random_sequences=2100 ALL PASS**
+- TB seed 424242 SPAD_DEPTH=4096: **171106 tests, 0 errors**
 - Seeds 1 / 12345 / 999983: ALL PASS
 - SPAD_DEPTH=512 sweep: tests=172124 errors=0 ALL PASS
-- Mutations: **6/6 detected** (shift-slot cfg[5]->cfg[6], bias-skip, opcode-any,
-  clear-acc-off, raw-select-off, waddr-ktile-zero)
+- Mutations: **9/9 detected** (shift-slot cfg[5]->cfg[6], bias-skip, opcode-any,
+  clear-acc-off, raw-select-off, waddr-ktile-zero, weight-read-off-by-one,
+  capture-one-cycle-late, last-word-skipped)
 - Coverage: line 96.8% (182/188), toggle 76.1%
 
 ## End-to-end (Phase 6)
