@@ -13,9 +13,9 @@
 
 ## Key numbers
 
-- Quantized accuracy: MNIST 0.8653 (float 0.8676), FMNIST 0.6905 (float 0.6938),
-  KMNIST 0.6177 (float 0.6196).
-- Cycles/sample (latency 1): ≈14193. MACs/sample: 796. Speedup vs scalar ≈7.92x.
+- Quantized accuracy: MNIST 0.9576 (float 0.9571), FMNIST 0.8561 (float 0.8596),
+  KMNIST 0.7776 (float 0.7817).
+- Cycles/sample (latency 1): ≈14241. MAC-state cycles/sample: 796. Speedup vs scalar ≈7.89x.
 - Core: 1467 tests, 11 mutations. Accelerator: 171080 tests, 6 mutations.
 - Yosys: 0 errors, 0 latches, top LTP 2817 levels.
 

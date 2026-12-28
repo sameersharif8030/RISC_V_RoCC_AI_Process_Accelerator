@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Run a full-system evaluation batch and check every image bit-exactly.
 
-Invokes obj_dir_sys/tb_system on a firmware binary and raw INT8 image stream,
+Invokes obj_dir_system/tb_system on a firmware binary and raw INT8 image stream,
 parses the output, compares logits/predictions/outputs/hidden activations for
 every image against the independent Python golden model (exact equality), and
 writes a machine-readable JSON result with provenance. Exits nonzero on any
@@ -74,6 +74,9 @@ def parse_tb_output(path: Path, nimages: int) -> dict:
             status = int(toks[7])
             fw_delta = int(toks[9])
             perf = [int(x) for x in toks[11:39]]
+            if len(perf) < 7:
+                malformed.append(f"BATCH missing perf counters: {line}")
+                continue
             batches.append(
                 {
                     "batch": b,
@@ -88,7 +91,7 @@ def parse_tb_output(path: Path, nimages: int) -> dict:
                     "perf_cmds": perf[4],
                     "perf_words": perf[5],
                     "perf_error": perf[6],
-                    "perf_state": perf[7:28],
+                    "perf_state": perf[7:28] if len(perf) >= 28 else [],
                 }
             )
         elif toks[0] == "ERROR":
@@ -118,7 +121,7 @@ def main() -> int:
     ap.add_argument("--mode", required=True, choices=["accel", "scalar", "accel_reload"])
     ap.add_argument("--latency", type=int, default=1)
     ap.add_argument("--nimages", type=int, default=10000)
-    ap.add_argument("--tb", default="obj_dir_sys/tb_system")
+    ap.add_argument("--tb", default="obj_dir_system/tb_system")
     ap.add_argument("--max-cycles", type=int, default=2000000000)
     ap.add_argument("--seed", type=int, default=20261227)
     ap.add_argument("--out", required=True)
@@ -162,7 +165,7 @@ def main() -> int:
     t0 = time.time()
     if not args.skip_run:
         r = subprocess.run(
-            cmd, check=False, cwd=REPO, capture_output=True, text=True, timeout=1800
+            cmd, check=False, cwd=REPO, capture_output=True, text=True, timeout=3600
         )
         if r.returncode != 0:
             sys.stderr.write(r.stdout + r.stderr)
@@ -261,17 +264,34 @@ def main() -> int:
         )
     }
     # Per-FSM-state cycle totals across all batches.
+    # 14 FSM states indexed 7..20 (selectors ROCC_PERF_STATE_IDLE..ROCC_PERF_STATE_EX_WRITE).
+    # perf_state[0..13] = counters for those 14 states; perf_state[14..20] are reserved/extra.
     state_names = [
         "idle", "resp", "ld_run", "ld_wait", "ex_clear", "ex_rd_in",
         "ex_cap_in", "ex_rd_w", "ex_cap_w", "ex_mac_load", "ex_mac_run",
         "ex_next", "ex_pp", "ex_write",
     ]
-    state_totals = {}
-    for sname in state_names:
-        # state index = position in state_names; perf_state is offset 0..20
-        # where 0..6 aggregate, 7..20 state counters.
-        idx = state_names.index(sname) + 7
-        state_totals[sname] = sum(b["perf_state"][idx - 7] for b in batches)
+    state_totals: dict[str, int | None] = {}
+    # perf_state[0..6] = aggregate counters (duplicates of perf[0..6]).
+    # perf_state[7..20] = state_cycles[0..13] for state_names[0..13].
+    # Scalar firmware has no accelerator state counters; emit nulls there.
+    have_state = (
+        args.mode != "scalar"
+        and bool(batches)
+        and all(len(b["perf_state"]) >= 21 for b in batches)
+    )
+    if have_state:
+        for i, sname in enumerate(state_names):
+            state_totals[sname] = sum(b["perf_state"][i + 7] for b in batches)
+        # Consistency: sum of busy-state counters must equal accel_busy_total.
+        # Idle counter excluded; accel_busy_total = sum of per-batch perf_busy values.
+        state_busy_sum = sum(state_totals[s] for s in state_names if s != "idle")
+        accel_busy_total = sum(b["perf_busy"] for b in batches)
+        if abs(state_busy_sum - accel_busy_total) > accel_busy_total * 0.05:
+            print(f"WARNING: state cycle sum {state_busy_sum} != accel_busy_total {accel_busy_total} (>5%)", file=sys.stderr)
+    else:
+        for sname in state_names:
+            state_totals[sname] = None
     result = {
         "dataset": args.dataset,
         "mode": args.mode,
@@ -309,7 +329,10 @@ def main() -> int:
             "dma_words_per_batch": sums["perf_words"] / len(batches),
             "dma_words_per_sample": sums["perf_words"] / n,
             "state_cycles": {s: state_totals[s] for s in state_names},
-            "state_cycles_per_sample": {s: state_totals[s] / n for s in state_names},
+            "state_cycles_per_sample": {
+                s: (state_totals[s] / n if state_totals[s] is not None else None)
+                for s in state_names
+            },
         },
         "macs_per_image": MAC_PER_IMAGE,
         "macs_per_cycle_end_to_end": MAC_PER_IMAGE / (sum_fw / n),

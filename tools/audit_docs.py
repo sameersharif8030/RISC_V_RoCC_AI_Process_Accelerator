@@ -95,7 +95,7 @@ def check_numbers_trace() -> None:
                     continue
 
     required = ["1467", "171080", "0.9576", "0.8561", "0.7776", "0.9571",
-                "0.8596", "0.7817", "14193", "7.918"]
+                "0.8596", "0.7817", "14240", "7.892"]
     for req in required:
         if req not in results_text:
             note(f"results/logs does not contain required number '{req}'")
@@ -186,21 +186,33 @@ def check_performance_consistency() -> None:
                 f"measured scalar/accel {expected_speedup:.2f}x"
             )
 
-    # Per-state cycles must sum to busy cycles for each full run.
+    # Per-state cycles must be present and sum to busy cycles for each full run.
+    expected_states = [
+        "idle", "resp", "ld_run", "ld_wait", "ex_clear", "ex_rd_in",
+        "ex_cap_in", "ex_rd_w", "ex_cap_w", "ex_mac_load", "ex_mac_run",
+        "ex_next", "ex_pp", "ex_write",
+    ]
     for r in derived["full_runs"]:
         ds = r["dataset"]
         json_path = RESULTS / "phase6" / f"{ds}_accel_lat1_n10000.json"
         if not json_path.exists():
+            note(f"{ds}: missing full-run result {json_path.name}")
             continue
         j = json.loads(json_path.read_text())
         states = j.get("cycles", {}).get("state_cycles", {})
-        if states:
-            state_sum = sum(states.values())
-            busy = j["cycles"]["accel_busy_total"]
-            if abs(state_sum - busy) > busy * 0.01:
-                note(
-                    f"{ds}: per-FSM-state cycle sum {state_sum} != busy {busy}"
-                )
+        missing = [k for k in expected_states if k not in states]
+        if missing:
+            note(f"{ds}: missing per-FSM-state cycle keys {missing}")
+            continue
+        non_numeric = [k for k in expected_states if not isinstance(states[k], (int, float))]
+        if non_numeric:
+            note(f"{ds}: non-numeric per-FSM-state cycle keys {non_numeric}")
+            continue
+        # idles are outside accelerator busy time; sum non-idle states.
+        state_sum = sum(states[k] for k in expected_states if k != "idle")
+        busy = j["cycles"]["accel_busy_total"]
+        if abs(state_sum - busy) > busy * 0.01:
+            note(f"{ds}: per-FSM-state busy cycle sum {state_sum} != busy {busy}")
 
 
 def check_state_cycle_keys() -> None:

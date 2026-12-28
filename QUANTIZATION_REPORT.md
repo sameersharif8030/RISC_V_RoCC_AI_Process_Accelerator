@@ -20,8 +20,8 @@ tie-break lower cross-entropy then smaller shifts).
 | FMNIST  | 0.5807 | 0.8561 | +0.2754 | 0.8596 | -0.0035 |
 | KMNIST  | 0.5894 | 0.7776 | +0.1882 | 0.7817 | -0.0041 |
 
-The FMNIST outlier (legacy 0.5807 vs float 0.6938) is resolved: new quant
-0.6905 vs float 0.6938 (Δ 0.0033). Root cause: layer-2 bias must scale by the
+The FMNIST outlier (legacy 0.5807 vs float 0.8596) is resolved: new quant
+0.8561 vs float 0.8596 (Δ -0.0035). Root cause: layer-2 bias must scale by the
 hidden activation scale S_h1, not S_in.
 
 ## Diagnostics (from quant_study.json)

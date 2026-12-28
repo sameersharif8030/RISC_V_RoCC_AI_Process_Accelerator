@@ -444,6 +444,7 @@ module top_accelerator #(
                 state_cycles[si] <= 32'd0;
         end else begin
             // Performance counters (hardware, independent of host mcycle)
+            // Count every state once per cycle (includes IDLE for full breakdown).
             state_cycles[state_idx(state)] <= sat_inc(state_cycles[state_idx(state)]);
             if (state != ST_IDLE)
                 total_busy_cycles <= sat_inc(total_busy_cycles);
@@ -457,10 +458,6 @@ module top_accelerator #(
                 commands_retired <= sat_inc(commands_retired);
             if (state == ST_LD_WAIT && mem_resp_valid)
                 dma_words_moved <= sat_inc(dma_words_moved);
-
-            // Per-state cycle accounting (busy states only).
-            if (state != ST_IDLE)
-                state_cycles[state_idx(state)] <= sat_inc(state_cycles[state_idx(state)]);
 
             unique case (state)
                 ST_IDLE: begin

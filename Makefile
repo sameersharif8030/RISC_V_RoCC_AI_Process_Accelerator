@@ -204,7 +204,7 @@ $(FW_BUILD_DIR)/%/model_params.h: $(RESULTS_DIR)/phase4/params/%.json $(TOOLS_DI
 	@mkdir -p $(FW_BUILD_DIR)/$*
 	$(PYTHON) $(TOOLS_DIR)/gen_model_header.py --dataset $* --out $@
 
-$(FW_BUILD_DIR)/%/%.elf: $(FW_DIR)/%.c $(FW_DIR)/runtime.c $(FW_DIR)/start.S $(FW_DIR)/linker.ld $(SW_DIR)/rocc_driver.h \
+$(FW_BUILD_DIR)/%/%.elf: $(FW_DIR)/%.c $(FW_DIR)/runtime.c $(FW_DIR)/runtime.h $(FW_DIR)/start.S $(FW_DIR)/linker.ld $(SW_DIR)/rocc_driver.h \
 		$(FW_BUILD_DIR)/%/model_params.h
 	@mkdir -p $(FW_BUILD_DIR)/$*
 	$(RISCV_GCC) -march=rv32im_zicsr -mabi=ilp32 -O2 -Wall -Wextra -Werror \
@@ -213,7 +213,7 @@ $(FW_BUILD_DIR)/%/%.elf: $(FW_DIR)/%.c $(FW_DIR)/runtime.c $(FW_DIR)/start.S $(F
 	$(RISCV_OBJCOPY) -O binary $@ $*.bin
 
 # reload variant (-DRELOAD_WEIGHTS)
-$(FW_BUILD_DIR)/%/mlp_accel_reload.elf: $(FW_DIR)/mlp_accel.c $(FW_DIR)/runtime.c $(FW_DIR)/start.S \
+$(FW_BUILD_DIR)/%/mlp_accel_reload.elf: $(FW_DIR)/mlp_accel.c $(FW_DIR)/runtime.c $(FW_DIR)/runtime.h $(FW_DIR)/start.S \
 		$(FW_DIR)/linker.ld $(SW_DIR)/rocc_driver.h $(FW_BUILD_DIR)/%/model_params.h
 	@mkdir -p $(FW_BUILD_DIR)/$*
 	$(RISCV_GCC) -march=rv32im_zicsr -mabi=ilp32 -O2 -Wall -Wextra -Werror \
@@ -225,9 +225,9 @@ $(FW_BUILD_DIR)/%/mlp_accel_reload.elf: $(FW_DIR)/mlp_accel.c $(FW_DIR)/runtime.
 # ---------------------------------------------------------------------------
 # Eval (Phase 6)
 # ---------------------------------------------------------------------------
-eval: fw
+eval: fw sim-system
 	@mkdir -p $(LOGS_DIR) $(RESULTS_DIR)
-	$(PYTHON) $(TOOLS_DIR)/run_phase6.py --workers 8 > $(LOGS_DIR)/phase6_run.log 2>&1; \
+	$(PYTHON) $(TOOLS_DIR)/run_phase6.py --workers 2 > $(LOGS_DIR)/phase6_run.log 2>&1; \
 	rc=$$?; tail -20 $(LOGS_DIR)/phase6_run.log; exit $$rc
 
 # ---------------------------------------------------------------------------

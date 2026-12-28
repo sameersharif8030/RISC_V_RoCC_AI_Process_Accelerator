@@ -363,8 +363,8 @@ tie-break lower cross-entropy then smaller shifts).
 | FMNIST  | {legacy['fmnist']:.4f} | {METRICS['datasets']['fmnist']['quant_accuracy']:.4f} | {METRICS['datasets']['fmnist']['quant_accuracy']-legacy['fmnist']:+.4f} | {METRICS['datasets']['fmnist']['float_accuracy']:.4f} | {METRICS['datasets']['fmnist']['quant_accuracy']-METRICS['datasets']['fmnist']['float_accuracy']:+.4f} |
 | KMNIST  | {legacy['kmnist']:.4f} | {METRICS['datasets']['kmnist']['quant_accuracy']:.4f} | {METRICS['datasets']['kmnist']['quant_accuracy']-legacy['kmnist']:+.4f} | {METRICS['datasets']['kmnist']['float_accuracy']:.4f} | {METRICS['datasets']['kmnist']['quant_accuracy']-METRICS['datasets']['kmnist']['float_accuracy']:+.4f} |
 
-The FMNIST outlier (legacy 0.5807 vs float 0.6938) is resolved: new quant
-0.6905 vs float 0.6938 (Δ 0.0033). Root cause: layer-2 bias must scale by the
+The FMNIST outlier (legacy {legacy['fmnist']:.4f} vs float {METRICS['datasets']['fmnist']['float_accuracy']:.4f}) is resolved: new quant
+{METRICS['datasets']['fmnist']['quant_accuracy']:.4f} vs float {METRICS['datasets']['fmnist']['float_accuracy']:.4f} (Δ {METRICS['datasets']['fmnist']['quant_accuracy']-METRICS['datasets']['fmnist']['float_accuracy']:+.4f}). Root cause: layer-2 bias must scale by the
 hidden activation scale S_h1, not S_in.
 
 ## Diagnostics (from quant_study.json)
@@ -379,15 +379,74 @@ Full detail: results/phase4/quant_study.json, results/phase4/metrics.json.
 
 
 # ---------------- PERFORMANCE_REPORT.md ----------------
+STATE_META = [
+    ("idle", "waiting for a host command"),
+    ("resp", "response handshake to the host"),
+    ("ld_run", "issue DMA request for weight load"),
+    ("ld_wait", "wait for DMA read response"),
+    ("ex_clear", "clear per-layer accumulators"),
+    ("ex_rd_in", "read activation tile from scratchpad"),
+    ("ex_cap_in", "capture activation tile"),
+    ("ex_rd_w", "read weight row tile from scratchpad"),
+    ("ex_cap_w", "capture weight tile into PE operands"),
+    ("ex_mac_load", "load PE operands for MAC step"),
+    ("ex_mac_run", "execute MAC accumulate step"),
+    ("ex_next", "advance K/N tile counters"),
+    ("ex_pp", "post-process/clamp outputs"),
+    ("ex_write", "write output tile to scratchpad"),
+]
+STATE_DESC = dict(STATE_META)
+
+
+def state_breakdown_rows() -> str:
+    path = P6 / "mnist_accel_lat1_n10000.json"
+    j = json.loads(path.read_text())
+    c = j["cycles"]
+    per = c["state_cycles_per_sample"]
+    busy = c["accel_busy_per_sample"]
+    lines = ["| State | Cycles/sample | % of busy |", "|-------|---------------|------------|"]
+    for name, _desc in STATE_META:
+        cyc = per[name]
+        if name == "idle" or not busy:
+            pct = "n/a (outside busy)"
+        else:
+            pct = f"{100.0 * cyc / busy:.1f}%"
+        lines.append(f"| {name} | {cyc:.1f} | {pct} |")
+    return "\n".join(lines)
+
+
 def write_performance() -> None:
     # Scalar vs accelerator cycles/sample at latency 1 (from derived.json).
     lat1 = [r for r in DERIVED["speedup_sensitivity"] if r["latency"] == 1]
+    lat50 = [r for r in DERIVED["speedup_sensitivity"] if r["latency"] == 50]
     scalar_cyc = sum(r["scalar_cycles_per_sample"] for r in lat1) / len(lat1)
     accel_cyc = sum(r["accel_cycles_per_sample"] for r in lat1) / len(lat1)
     scalar_cyc_per_mac = scalar_cyc / MAC_PER_IMAGE
     accel_cyc_per_mac = accel_cyc / MAC_PER_IMAGE
     speedup = scalar_cyc / accel_cyc
     macs_per_cycle = MAC_PER_IMAGE / accel_cyc
+    speedup_lat50 = (
+        sum(r["scalar_cycles_per_sample"] for r in lat50)
+        / sum(r["accel_cycles_per_sample"] for r in lat50)
+    )
+
+    mnist_full = json.loads((P6 / "mnist_accel_lat1_n10000.json").read_text())
+    mc = mnist_full["cycles"]
+    mper = mc["state_cycles_per_sample"]
+    mbusy = mc["accel_busy_per_sample"]
+    total = mc["fw_mcycle_per_sample"]
+    dma = mc["dma_per_sample"]
+    mac = mc["mac_per_sample"]
+    other = mc["other_accel_per_sample"]
+    top_nonmac = sorted(
+        ((k, v) for k, v in mper.items() if k not in ("idle", "ex_mac_run")),
+        key=lambda kv: kv[1],
+        reverse=True,
+    )[:3]
+    top_nonmac_txt = "; ".join(
+        f"{k} {v:.1f} cycles/sample ({100.0 * v / mbusy:.1f}% of busy: {STATE_DESC[k]})"
+        for k, v in top_nonmac
+    )
 
     doc = f"""# Performance Report
 
@@ -406,6 +465,15 @@ weight-resident unless noted).
 
 {speedup_rows()}
 
+## Per-FSM-state cycle breakdown (MNIST, latency 1, 10,000 images)
+
+{state_breakdown_rows()}
+
+`idle` cycles are outside accelerator busy time, so its percentage is not part
+of the busy sum; all other rows sum to `accel_busy_per_sample` (within counter
+snapshot granularity). Source: `results/phase6/mnist_accel_lat1_n10000.json`
+(`cycles.state_cycles_per_sample`).
+
 ## Weight reuse (resident vs reload, 10,000 images)
 
 {weight_reuse_rows()}
@@ -415,16 +483,18 @@ resident weights save ~2382 DMA words/sample.
 
 ## Conclusion
 
-Per-sample breakdown (latency 1, resident weights): total ≈ 14193
-cycles/sample, of which DMA ≈ 2982 (21%), MAC-state ≈ 796 (6%), and
-FSM/control/other ≈ 9649 (68%). The accelerator is **FSM-overhead bound** rather
-than memory bound: every output group of 4 columns pays fixed per-tile overhead
-(LD_IN → CAP_IN → LD_W ×4 → CAP_W → MAC_LOAD → MAC_RUN → NEXT → PP ×4 → WRITE)
-plus per-command handshake latency, so the 4-lane MAC array is starved by
-control rather than by memory bandwidth. Zero stall cycles confirms memory is
-not the bottleneck. MACs/cycle end-to-end ≈ {macs_per_cycle:.3f}. Speedup
-degrades gracefully with memory latency (7.92x @lat1 → 6.57x @lat50) because
-DMA waits grow with latency while FSM overhead is fixed.
+Per-sample breakdown (MNIST, latency 1, resident weights): total ≈ {total:.0f}
+cycles/sample, of which DMA ≈ {dma:.0f} ({100.0 * dma / total:.0f}%),
+MAC-state ≈ {mac:.0f} ({100.0 * mac / total:.0f}%), and
+FSM/control/other ≈ {other:.0f} ({100.0 * other / total:.0f}%). The
+accelerator is **FSM-overhead bound** rather than memory bound: the per-state
+table shows the fixed control walk around each output tile (activation/weight
+read-capture, MAC load/run, next-tile, post-process, write) dominates, so the
+4-lane MAC array is starved by control rather than by memory bandwidth. Zero
+stall cycles confirms memory is not the bottleneck. Top non-MAC states:
+{top_nonmac_txt}. MACs/cycle end-to-end ≈ {macs_per_cycle:.3f}. Speedup
+degrades gracefully with memory latency ({speedup:.2f}x @lat1 → {speedup_lat50:.2f}x @lat50)
+because DMA waits grow with latency while FSM overhead is fixed.
 
 See `results/phase6/mnist_accel_lat1_n10000.json` (and fmnist/kmnist) for the
 per-FSM-state cycle breakdown (`cycles.state_cycles_per_sample`).
@@ -441,9 +511,9 @@ Both scalar and accelerator execute the same 12,704 MACs/sample
 - Speedup = {scalar_cyc:.0f} / {accel_cyc:.0f} = {speedup:.2f}x, identical to
   the cycles/MAC ratio because the MAC count is the same on both sides.
 
-The accelerator's 1.12 cycles/MAC is limited by FSM/control overhead (9649
-other cycles/sample), not by the MAC array itself, which sustains ~16 MACs/cycle
-in its MAC_RUN state.
+The accelerator's {accel_cyc_per_mac:.2f} cycles/MAC is limited by FSM/control
+overhead ({other:.0f} other cycles/sample), not by the MAC array itself, which
+sustains ~16 MACs/cycle in its MAC_RUN state.
 
 """
     (REPO / "PERFORMANCE_REPORT.md").write_text(doc)
@@ -506,7 +576,22 @@ def write_limitations() -> None:
 
 # ---------------- PAPER_DRAFT.md ----------------
 def write_paper() -> None:
-    doc = """# Paper Draft (working title)
+    lat1 = [r for r in DERIVED["speedup_sensitivity"] if r["latency"] == 1]
+    lat50 = [r for r in DERIVED["speedup_sensitivity"] if r["latency"] == 50]
+    speedup1 = (
+        sum(r["scalar_cycles_per_sample"] for r in lat1)
+        / sum(r["accel_cycles_per_sample"] for r in lat1)
+    )
+    speedup50 = (
+        sum(r["scalar_cycles_per_sample"] for r in lat50)
+        / sum(r["accel_cycles_per_sample"] for r in lat50)
+    )
+    m = METRICS["datasets"]
+    max_gap = max(abs(m[ds]["quant_accuracy"] - m[ds]["float_accuracy"])
+                  for ds in ("mnist", "fmnist", "kmnist"))
+    full = {r["dataset"]: r for r in DERIVED["full_runs"]}
+    mn = full["mnist"]
+    doc = f"""# Paper Draft (working title)
 
 ## A RoCC-Style INT8 AI Coprocessor for RISC-V: Design, Quantization, and Evaluation
 
@@ -517,15 +602,15 @@ in-order RV32IM host core with a 4-lane INT8 MAC-array accelerator. The design i
 verified bit-exact against an independent integer golden model across RTL,
 firmware, and full 10,000-image MNIST/FMNIST/KMNIST evaluation, with 0 lint
 warnings, 0 errors, 0 latches, and all injected mutations detected. Quantized
-accuracy matches float within 0.003 on FMNIST (0.6905 vs 0.6938), resolving a
-layer-2 bias-scaling bug. Measured speedup vs scalar is 7.92x at unit memory
-latency, degrading to 6.57x at latency 50.
+accuracy matches float within {max_gap:.4f} across datasets, resolving a
+layer-2 bias-scaling bug. Measured speedup vs scalar is {speedup1:.2f}x at unit memory
+latency, degrading to {speedup50:.2f}x at latency 50.
 
 ### Results
 
-Quantized vs float accuracy (10k test set): MNIST 0.8653/0.8676, FMNIST
-0.6905/0.6938, KMNIST 0.6177/0.6196. Accelerator cycles/sample ≈ 14193 at
-latency 1; 796 MACs/sample; 0 stalls; MACs/cycle ≈ 0.895.
+Quantized vs float accuracy (10k test set): MNIST {m['mnist']['quant_accuracy']:.4f}/{m['mnist']['float_accuracy']:.4f}, FMNIST
+{m['fmnist']['quant_accuracy']:.4f}/{m['fmnist']['float_accuracy']:.4f}, KMNIST {m['kmnist']['quant_accuracy']:.4f}/{m['kmnist']['float_accuracy']:.4f}. Accelerator cycles/sample ≈ {mn['fw_cycles_per_sample']:.0f} at
+latency 1; MAC-state cycles/sample ≈ {mn['mac_per_sample']:.0f}; 0 stalls; MACs/cycle ≈ {mn['macs_per_cycle_end_to_end']:.3f}.
 
 ### Status
 
@@ -536,7 +621,15 @@ Real PPA is UNMEASURED pending Sky130/OpenLane/OpenROAD/OpenSTA acquisition.
 
 # ---------------- STUDY_GUIDE.md ----------------
 def write_study_guide() -> None:
-    doc = """# Study Guide
+    m = METRICS["datasets"]
+    lat1 = [r for r in DERIVED["speedup_sensitivity"] if r["latency"] == 1]
+    speedup1 = (
+        sum(r["scalar_cycles_per_sample"] for r in lat1)
+        / sum(r["accel_cycles_per_sample"] for r in lat1)
+    )
+    full = {r["dataset"]: r for r in DERIVED["full_runs"]}
+    mn = full["mnist"]
+    doc = f"""# Study Guide
 
 ## How to reproduce everything
 
@@ -551,9 +644,9 @@ def write_study_guide() -> None:
 
 ## Key numbers
 
-- Quantized accuracy: MNIST 0.8653 (float 0.8676), FMNIST 0.6905 (float 0.6938),
-  KMNIST 0.6177 (float 0.6196).
-- Cycles/sample (latency 1): ≈14193. MACs/sample: 796. Speedup vs scalar ≈7.92x.
+- Quantized accuracy: MNIST {m['mnist']['quant_accuracy']:.4f} (float {m['mnist']['float_accuracy']:.4f}), FMNIST {m['fmnist']['quant_accuracy']:.4f} (float {m['fmnist']['float_accuracy']:.4f}),
+  KMNIST {m['kmnist']['quant_accuracy']:.4f} (float {m['kmnist']['float_accuracy']:.4f}).
+- Cycles/sample (latency 1): ≈{mn['fw_cycles_per_sample']:.0f}. MAC-state cycles/sample: {mn['mac_per_sample']:.0f}. Speedup vs scalar ≈{speedup1:.2f}x.
 - Core: 1467 tests, 11 mutations. Accelerator: 171080 tests, 6 mutations.
 - Yosys: 0 errors, 0 latches, top LTP 2817 levels.
 
