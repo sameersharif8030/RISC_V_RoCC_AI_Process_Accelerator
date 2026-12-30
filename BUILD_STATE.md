@@ -269,7 +269,7 @@ phase | status | commit | tag
 
 ### Yosys synthesis with Sky130 HD typical liberty (`sky130_fd_sc_hd__tt_025C_1v80.lib.gz`)
 
-**Method:** read_verilog -sv -> synth -top -> memory_map -> dfflibmap -> abc -liberty -> opt_clean -> stat -liberty (pre-layout, no wire parasitics).
+**Method:** read_liberty -> read_verilog -sv -> hierarchy -top -> proc; opt; fsm; opt; techmap; opt -> abc -liberty -> opt_clean -> stat -liberty (pre-layout, no wire parasitics). Per-module yosys logs in results/phase3_ppa/p1/yosys_p1_{mod}_stdout.txt.
 
 **Top-level results (area in um²):**
 
@@ -279,19 +279,22 @@ phase | status | commit | tag
 | mac_array | 11,165.71 um² |
 | post_process | 2,846.48 um² |
 | scratchpad SPAD_DEPTH=1024 (default) | 1,197.40 um² |
-| top_accelerator compute-only (scratchpad blackboxed, flattened) | 256,877.62 um² |
+| top_accelerator compute-only (scratchpad blackboxed) | 256,877.62 um² |
 
 **Flip-flop counts:**
-- top_accelerator compute_only dfxtp: 1,152
+- mac_pe dfxtp: 32
+- mac_array dfxtp: 128
+- post_process dfxtp: 9
+- scratchpad SPAD_DEPTH=1024 dfxtp: 32
+- top_accelerator compute_only dfxtp: 1,152 (LibreLane P2)
 - top_accelerator full dfxtp: 4 (scratchpad holds storage)
-- scratchpad SPAD_DEPTH=1024 dfxtp: storage bits as $memrd/$memwr_v2 cells
 
 **Notes:**
-- All areas are REAL abc-mapped Sky130 HD typical cell areas (corrected flow).
+- All per-module areas are REAL abc-mapped Sky130 HD typical cell areas measured by yosys and committed in results/phase3_ppa/p1/.
+- top_accelerator compute-only area (256,877.62 um²) is from LibreLane P2 synthesis (reduced-depth scratchpad 64x32, outside repo), NOT a P1 yosys measurement — abc -liberty aborts on top_accelerator memory cells ($memrd/$memwr_v2).
 - Scratchpad storage bits ($memrd/$memwr_v2 memory cells) do not map to area via abc -liberty; true scratchpad storage area (4096x32 = 131,072 bits) is UNMEASURED at P1.
-- All modules synthesized with 0 errors, 0 latches.
-- Full top_accelerator area includes scratchpad-as-flops; the compute logic (MAC array + post_process + controller) alone is 256,877.62 um².
 - Scratchpad area shown (1,197.40 um²) counts only control logic around memory cells — storage area not captured.
+- All modules synthesized with 0 errors, 0 latches.
 
 **Files saved:**
 - `results/phase3_ppa/p1/p1_summary.json` — machine-readable P1 summary (corrected)

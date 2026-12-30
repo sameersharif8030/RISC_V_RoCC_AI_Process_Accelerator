@@ -6,28 +6,267 @@
  \----------------------------------------------------------------------------/
  Yosys 0.71 (git sha1 b4c586fd3, Release, GNU /usr/bin/c++ 13.3.0)
 
--- Running command `read_verilog -sv synth/rtl/mac_pe.sv; read_verilog -sv synth/rtl/mac_array.sv; read_verilog -sv synth/rtl/post_process.sv; read_verilog -sv synth/rtl/scratchpad.sv; read_verilog -sv synth/rtl/top_accelerator.sv; read_verilog -sv synth/rtl/rv32im_core.sv; read_verilog -sv synth/rtl/top.sv; hierarchy -top top_accelerator; proc; opt; fsm; opt; techmap; opt; flatten' --
+-- Executing script file `/env/p1_mac_pe.ys' --
 
-1. Executing Verilog-2005 frontend: synth/rtl/mac_pe.sv
-Parsing SystemVerilog input from `synth/rtl/mac_pe.sv' to AST representation.
+1. Executing Liberty frontend: /foss/pdks/sky130A/libs.ref/sky130_fd_sc_hd/lib/sky130_fd_sc_hd__tt_025C_1v80.lib.gz
+Imported 428 cell types from liberty file.
+
+2. Executing Verilog-2005 frontend: /work/synth/rtl/mac_pe.sv
+Parsing SystemVerilog input from `/work/synth/rtl/mac_pe.sv' to AST representation.
 Generating RTLIL representation for module `\mac_pe'.
 Successfully finished Verilog frontend.
 
-2. Executing Verilog-2005 frontend: synth/rtl/mac_array.sv
-Parsing SystemVerilog input from `synth/rtl/mac_array.sv' to AST representation.
-Generating RTLIL representation for module `\mac_array'.
-Warning: Replacing memory \w_reg with list of registers. See synth/rtl/mac_array.sv:53
-Successfully finished Verilog frontend.
-...
-31618:DONE
-...
-Deleting now unused module $paramod$174639793641f67d9f356196e99aa2188f4235c1\post_process.
-Deleting now unused module $paramod$174639793641f67d9f356196e99aa2188f4235c1\mac_pe.
-Deleting now unused module $paramod$2e7994d941c69ef4814a498899c563e619ece400\mac_array.
-<suppressed ~19 debug messages>
+3. Executing HIERARCHY pass (managing design hierarchy).
 
-Warnings: 3 unique messages, 7 total
-End of script. Logfile hash: 762c4e252f, time: 37.49s, user: 38.17s, system: 0.16s, MEM: 220.58 MB peak
+3.1. Analyzing design hierarchy..
+Top module:  \mac_pe
+
+3.2. Analyzing design hierarchy..
+Top module:  \mac_pe
+Removed 0 unused modules.
+
+4. Executing PROC pass (convert processes to netlists).
+
+4.1. Executing PROC_CLEAN pass (remove empty switches from decision trees).
+Cleaned up 0 empty switches.
+
+4.2. Executing PROC_RMDEAD pass (remove dead branches from decision trees).
+Marked 1 switch rules as full_case in process $/work/synth/rtl/mac_pe.sv:76$proc$6 in module mac_pe.
+Marked 4 switch rules as full_case in process $/work/synth/rtl/mac_pe.sv:54$proc$2 in module mac_pe.
+Removed a total of 0 dead cases.
+
+4.3. Executing PROC_PRUNE pass (remove redundant assignments in processes).
+Removed 1 redundant assignment.
+Promoted 3 assignments to connections.
+12. Printing statistics.
+
+=== mac_pe ===
+
+        +----------Local Count, excluding submodules.
+        |        +-Local Area, excluding submodules.
+        |        | 
+      734        - wires
+      904        - wire bits
+       11        - public wires
+      150        - public wire bits
+        8        - ports
+       53        - port bits
+      787  6.3E+03 cells
+       32        -   $_SDFFE_PP0P_
+        1    8.758   sky130_fd_sc_hd__a2111oi_0
+        3   22.522   sky130_fd_sc_hd__a211oi_1
+        4   30.029   sky130_fd_sc_hd__a21boi_0
+        5   37.536   sky130_fd_sc_hd__a21o_1
+       60  300.288   sky130_fd_sc_hd__a21oi_1
+        2   17.517   sky130_fd_sc_hd__a22o_1
+        4   30.029   sky130_fd_sc_hd__a22oi_1
+        1    6.256   sky130_fd_sc_hd__a31oi_1
+        2   17.517   sky130_fd_sc_hd__a32oi_1
+       18  112.608   sky130_fd_sc_hd__and2_0
+        7   43.792   sky130_fd_sc_hd__and3_1
+        2   17.517   sky130_fd_sc_hd__and4_1
+       14    52.55   sky130_fd_sc_hd__clkinv_1
+       13   81.328   sky130_fd_sc_hd__lpflow_inputiso1p_1
+       10    62.56   sky130_fd_sc_hd__lpflow_isobufsrc_1
+       96  960.922   sky130_fd_sc_hd__maj3_1
+        1   11.261   sky130_fd_sc_hd__mux2_1
+        4   40.038   sky130_fd_sc_hd__mux2i_1
+       93  349.085   sky130_fd_sc_hd__nand2_1
+       16  100.096   sky130_fd_sc_hd__nand2b_1
+       19   95.091   sky130_fd_sc_hd__nand3_1
+        2   15.014   sky130_fd_sc_hd__nand3b_1
+        2   12.512   sky130_fd_sc_hd__nand4_1
+        1    8.758   sky130_fd_sc_hd__nand4b_1
+       27  101.347   sky130_fd_sc_hd__nor2_1
+        2   12.512   sky130_fd_sc_hd__nor2b_1
+        4   20.019   sky130_fd_sc_hd__nor3_1
+        1    7.507   sky130_fd_sc_hd__nor3b_1
+        2   15.014   sky130_fd_sc_hd__o211ai_1
+        8   60.058   sky130_fd_sc_hd__o21a_1
+       32  160.154   sky130_fd_sc_hd__o21ai_0
+        1    7.507   sky130_fd_sc_hd__o21bai_1
+        4   25.024   sky130_fd_sc_hd__o22ai_1
+        2   17.517   sky130_fd_sc_hd__o2bb2ai_1
+        1    8.758   sky130_fd_sc_hd__o311ai_0
+        1    8.758   sky130_fd_sc_hd__o31a_1
+        1    7.507   sky130_fd_sc_hd__o31ai_1
+        1   11.261   sky130_fd_sc_hd__o41a_1
+        2   17.517   sky130_fd_sc_hd__o41ai_1
+        1    7.507   sky130_fd_sc_hd__or4_1
+      147 1.29E+03   sky130_fd_sc_hd__xnor2_1
+       40  900.864   sky130_fd_sc_hd__xnor3_1
+       76  665.638   sky130_fd_sc_hd__xor2_1
+       22  523.002   sky130_fd_sc_hd__xor3_1
+
+   Area for cell type $_SDFFE_PP0P_ is unknown!
+
+   Chip area for module '\mac_pe': 6298.540800
+     of which used for sequential elements: 0.000000 (0.00%)
+
+End of script. Logfile hash: ede8a016da, time: 4.23s, user: 0.38s, system: 0.10s, MEM: 55.79 MB peak
+...
+12. Printing statistics.
+
+=== mac_array ===
+
+        +----------Local Count, excluding submodules.
+        |        +-Local Area, excluding submodules.
+        |        | 
+     1293        - wires
+     2359        - wire bits
+       28        - public wires
+      598        - public wire bits
+        9        - ports
+      294        - port bits
+        2        - memories
+      528        - memory bits
+     1554 1.12E+04 cells
+      128        -   $_SDFFE_PP0P_
+       32        -   $memrd
+       16        -   mac_pe
+        9   67.565   sky130_fd_sc_hd__a211oi_1
+        4   30.029   sky130_fd_sc_hd__a21o_1
+       33  165.158   sky130_fd_sc_hd__a21oi_1
+        4   40.038   sky130_fd_sc_hd__a311o_1
+        2   12.512   sky130_fd_sc_hd__a31oi_1
+       43  269.008   sky130_fd_sc_hd__and2_0
+       90  337.824   sky130_fd_sc_hd__clkinv_1
+       12   75.072   sky130_fd_sc_hd__lpflow_inputiso1p_1
+       28  175.168   sky130_fd_sc_hd__lpflow_isobufsrc_1
+      256 2.56E+03   sky130_fd_sc_hd__maj3_1
+       70  262.752   sky130_fd_sc_hd__nand2_1
+       17  106.352   sky130_fd_sc_hd__nand2b_1
+        1    6.256   sky130_fd_sc_hd__nand4_1
+       80  300.288   sky130_fd_sc_hd__nor2_1
+        2   12.512   sky130_fd_sc_hd__nor2b_1
+        8   40.038   sky130_fd_sc_hd__nor3_1
+        2   12.512   sky130_fd_sc_hd__nor4_1
+        2   15.014   sky130_fd_sc_hd__o211ai_1
+        8   60.058   sky130_fd_sc_hd__o21a_1
+       43  215.206   sky130_fd_sc_hd__o21ai_0
+        4   35.034   sky130_fd_sc_hd__o311ai_0
+        8   60.058   sky130_fd_sc_hd__o31ai_1
+        4   25.024   sky130_fd_sc_hd__or3_1
+        1    7.507   sky130_fd_sc_hd__or4_1
+      502  4.4E+03   sky130_fd_sc_hd__xnor2_1
+       32  720.691   sky130_fd_sc_hd__xnor3_1
+      102  893.357   sky130_fd_sc_hd__xor2_1
+       11  261.501   sky130_fd_sc_hd__xor3_1
+
+   Area for cell type $_SDFFE_PP0P_ is unknown!
+   Area for cell type $memrd is unknown!
+   Area for cell type \mac_pe is unknown!
+
+   Chip area for module '\mac_array': 11165.708800
+     of which used for sequential elements: 0.000000 (0.00%)
+
+Warnings: 1 unique messages, 1 total
+End of script. Logfile hash: 75565c9531, time: 0.77s, user: 0.28s, system: 0.11s, MEM: 46.83 MB peak
+...
+12. Printing statistics.
+
+=== post_process ===
+
+        +----------Local Count, excluding submodules.
+        |        +-Local Area, excluding submodules.
+        |        | 
+      376        - wires
+      459        - wire bits
+       10        - public wires
+       93        - public wire bits
+        8        - ports
+       84        - port bits
+      383  2846.48 cells
+        9        -   $_SDFFE_PP0P_
+        3   26.275   sky130_fd_sc_hd__a211o_1
+       12   90.086   sky130_fd_sc_hd__a211oi_1
+        2   15.014   sky130_fd_sc_hd__a21boi_0
+        9   67.565   sky130_fd_sc_hd__a21o_1
+       46  230.221   sky130_fd_sc_hd__a21oi_1
+        1    8.758   sky130_fd_sc_hd__a221oi_1
+        2   15.014   sky130_fd_sc_hd__a22oi_1
+        2   17.517   sky130_fd_sc_hd__a311oi_1
+        3   18.768   sky130_fd_sc_hd__a31oi_1
+       14   87.584   sky130_fd_sc_hd__and2_0
+        1    6.256   sky130_fd_sc_hd__and3_1
+       11    41.29   sky130_fd_sc_hd__clkinv_1
+        9   56.304   sky130_fd_sc_hd__lpflow_inputiso1p_1
+        8   80.077   sky130_fd_sc_hd__maj3_1
+        3   33.782   sky130_fd_sc_hd__mux2_1
+       25   250.24   sky130_fd_sc_hd__mux2i_1
+       26  585.562   sky130_fd_sc_hd__mux4_2
+       29  108.854   sky130_fd_sc_hd__nand2_1
+        2   12.512   sky130_fd_sc_hd__nand2b_1
+        3   15.014   sky130_fd_sc_hd__nand3_1
+        2   12.512   sky130_fd_sc_hd__nand4_1
+        1   11.261   sky130_fd_sc_hd__nand4bb_1
+       31  116.362   sky130_fd_sc_hd__nor2_1
+        1    5.005   sky130_fd_sc_hd__nor3_1
+        1    6.256   sky130_fd_sc_hd__nor4_1
+        1    8.758   sky130_fd_sc_hd__nor4b_1
+        1    8.758   sky130_fd_sc_hd__o2111ai_1
+        4   30.029   sky130_fd_sc_hd__o211ai_1
+       14  105.101   sky130_fd_sc_hd__o21a_1
+       40  200.192   sky130_fd_sc_hd__o21ai_0
+        1   11.261   sky130_fd_sc_hd__o221a_1
+        1    8.758   sky130_fd_sc_hd__o221ai_1
+        3   26.275   sky130_fd_sc_hd__o311ai_0
+       11   82.579   sky130_fd_sc_hd__o31ai_1
+        1    8.758   sky130_fd_sc_hd__o41ai_1
+       45  394.128   sky130_fd_sc_hd__xnor2_1
+        5   43.792   sky130_fd_sc_hd__xor2_1
+
+   Area for cell type $_SDFFE_PP0P_ is unknown!
+
+   Chip area for module '\post_process': 2846.480000
+     of which used for sequential elements: 0.000000 (0.00%)
+
+End of script. Logfile hash: 71cfd53c81, time: 0.68s, user: 0.22s, system: 0.09s, MEM: 43.74 MB peak
+...
+12. Printing statistics.
+
+=== scratchpad ===
+
+        +----------Local Count, excluding submodules.
+        |        +-Local Area, excluding submodules.
+        |        | 
+       17        - wires
+      329        - wire bits
+        9        - public wires
+      119        - public wire bits
+        6        - ports
+       77        - port bits
+        2        - memories
+    32768        - memory bits
+     1176  1.2E+03 cells
+       32        -   $_SDFF_PP0_
+        2        -   $memrd
+     1026        -   $memwr_v2
+        1    8.758   sky130_fd_sc_hd__and3b_1
+       41  410.394   sky130_fd_sc_hd__and4b_1
+       32  360.346   sky130_fd_sc_hd__mux2_1
+        1    7.507   sky130_fd_sc_hd__nor3b_1
+       41  410.394   sky130_fd_sc_hd__nor4bb_1
+
+   Area for cell type $_SDFF_PP0_ is unknown!
+   Area for cell type $memrd is unknown!
+   Area for cell type $memwr_v2 is unknown!
+
+   Chip area for module '\scratchpad': 1197.398400
+     of which used for sequential elements: 0.000000 (0.00%)
+
+End of script. Logfile hash: 08f963a33d, time: 2.91s, user: 2.60s, system: 0.10s, MEM: 71.52 MB peak
+...
+... [trimmed] ...
+       41  410.394   sky130_fd_sc_hd__nor4bb_1
+
+   Area for cell type $_SDFF_PP0_ is unknown!
+   Area for cell type $memrd is unknown!
+   Area for cell type $memwr_v2 is unknown!
+
+   Chip area for module '\scratchpad': 1197.398400
+     of which used for sequential elements: 0.000000 (0.00%)
+
+End of script. Logfile hash: 08f963a33d, time: 2.91s, user: 2.60s, system: 0.10s, MEM: 71.52 MB peak
 Yosys 0.71 (git sha1 b4c586fd3, Release, GNU /usr/bin/c++ 13.3.0)
-Time spent: 47% 12x proc_mux (18 sec), 29% 12x proc_dff (11 sec), ...
-DONE
+Time spent: 40% 1x proc_mux (1 sec), 24% 1x proc_dff (0 sec), ...

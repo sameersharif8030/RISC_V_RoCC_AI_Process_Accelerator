@@ -1,0 +1,605 @@
+
+ /----------------------------------------------------------------------------\
+ |  yosys -- Yosys Open SYnthesis Suite                                       |
+ |  Copyright (C) 2012 - 2026  Claire Xenia Wolf <claire@yosyshq.com>         |
+ |  Distributed under an ISC-like license, type "license" to see terms        |
+ \----------------------------------------------------------------------------/
+ Yosys 0.71 (git sha1 b4c586fd3, Release, GNU /usr/bin/c++ 13.3.0)
+
+-- Executing script file `/env/p1_mac_pe.ys' --
+
+1. Executing Liberty frontend: /foss/pdks/sky130A/libs.ref/sky130_fd_sc_hd/lib/sky130_fd_sc_hd__tt_025C_1v80.lib.gz
+Imported 428 cell types from liberty file.
+
+2. Executing Verilog-2005 frontend: /work/synth/rtl/mac_pe.sv
+Parsing SystemVerilog input from `/work/synth/rtl/mac_pe.sv' to AST representation.
+Generating RTLIL representation for module `\mac_pe'.
+Successfully finished Verilog frontend.
+
+3. Executing HIERARCHY pass (managing design hierarchy).
+
+3.1. Analyzing design hierarchy..
+Top module:  \mac_pe
+
+3.2. Analyzing design hierarchy..
+Top module:  \mac_pe
+Removed 0 unused modules.
+
+4. Executing PROC pass (convert processes to netlists).
+
+4.1. Executing PROC_CLEAN pass (remove empty switches from decision trees).
+Cleaned up 0 empty switches.
+
+4.2. Executing PROC_RMDEAD pass (remove dead branches from decision trees).
+Marked 1 switch rules as full_case in process $/work/synth/rtl/mac_pe.sv:76$proc$6 in module mac_pe.
+Marked 4 switch rules as full_case in process $/work/synth/rtl/mac_pe.sv:54$proc$2 in module mac_pe.
+Removed a total of 0 dead cases.
+
+4.3. Executing PROC_PRUNE pass (remove redundant assignments in processes).
+Removed 1 redundant assignment.
+Promoted 3 assignments to connections.
+
+4.4. Executing PROC_INIT pass (extract init attributes).
+
+4.5. Executing PROC_ARST pass (detect async resets in processes).
+
+4.6. Executing PROC_ROM pass (convert switches to ROMs).
+Converted 0 switches.
+<suppressed ~5 debug messages>
+
+4.7. Executing PROC_MUX pass (convert decision trees to multiplexers).
+Creating decoders for process `\mac_pe.$/work/synth/rtl/mac_pe.sv:76$proc$6'.
+     1/1: $0\acc[31:0]
+Creating decoders for process `\mac_pe.$/work/synth/rtl/mac_pe.sv:54$proc$2'.
+     1/8: $4\ovf[0:0]
+     2/8: $4\acc_next[31:0]
+     3/8: $3\ovf[0:0]
+     4/8: $3\acc_next[31:0]
+     5/8: $2\acc_next[31:0]
+     6/8: $2\ovf[0:0]
+     7/8: $1\ovf[0:0]
+     8/8: $1\acc_next[31:0]
+
+4.8. Executing PROC_DLATCH pass (convert process syncs to latches).
+No latch inferred for signal `\mac_pe.\ovf' from process `\mac_pe.$/work/synth/rtl/mac_pe.sv:54$proc$2'.
+No latch inferred for signal `\mac_pe.\sum_wide' from process `\mac_pe.$/work/synth/rtl/mac_pe.sv:54$proc$2'.
+No latch inferred for signal `\mac_pe.\acc_next' from process `\mac_pe.$/work/synth/rtl/mac_pe.sv:54$proc$2'.
+
+4.9. Executing PROC_DFF pass (convert process syncs to FFs).
+Creating register for signal `\mac_pe.\acc' using process `\mac_pe.$/work/synth/rtl/mac_pe.sv:76$proc$6'.
+  created $dff cell `$procdff$70' with positive edge clock.
+
+4.10. Executing PROC_MEMWR pass (convert process memory writes to cells).
+
+4.11. Executing PROC_CLEAN pass (remove empty switches from decision trees).
+Found and cleaned up 1 empty switch in `\mac_pe.$/work/synth/rtl/mac_pe.sv:76$proc$6'.
+Removing empty process `mac_pe.$/work/synth/rtl/mac_pe.sv:76$proc$6'.
+Found and cleaned up 4 empty switches in `\mac_pe.$/work/synth/rtl/mac_pe.sv:54$proc$2'.
+Removing empty process `mac_pe.$/work/synth/rtl/mac_pe.sv:54$proc$2'.
+Cleaned up 5 empty switches.
+
+4.12. Executing OPT_EXPR pass (perform const folding).
+Optimizing module mac_pe.
+
+5. Executing OPT pass (performing simple optimizations).
+
+5.1. Executing OPT_EXPR pass (perform const folding).
+Optimizing module mac_pe.
+
+5.2. Executing OPT_MERGE pass (detect identical cells).
+Finding identical cells in module `\mac_pe'.
+Computing hashes of 26 cells of `\mac_pe'.
+Finding duplicate cells in `\mac_pe'.
+Removed a total of 0 cells.
+
+5.3. Executing OPT_MUXTREE pass (detect dead branches in mux trees).
+Running muxtree optimizer on module \mac_pe..
+  Creating internal representation of mux trees.
+  Evaluating internal representation of mux trees.
+  Analyzing evaluation results.
+    dead port 1/2 on $mux $procmux$62.
+    dead port 1/2 on $mux $procmux$56.
+    dead port 1/2 on $mux $procmux$50.
+    dead port 2/2 on $mux $procmux$47.
+    dead port 1/2 on $mux $procmux$41.
+    dead port 2/2 on $mux $procmux$38.
+    dead port 1/2 on $mux $procmux$32.
+    dead port 2/2 on $mux $procmux$29.
+    dead port 1/2 on $mux $procmux$27.
+    dead port 1/2 on $mux $procmux$20.
+    dead port 2/2 on $mux $procmux$17.
+    dead port 1/2 on $mux $procmux$15.
+Removed 12 multiplexer ports.
+<suppressed ~23 debug messages>
+
+5.4. Executing OPT_REDUCE pass (consolidate $*mux and $reduce_* inputs).
+  Optimizing cells in module \mac_pe.
+Performed a total of 0 changes.
+
+5.5. Executing OPT_MERGE pass (detect identical cells).
+Finding identical cells in module `\mac_pe'.
+Computing hashes of 14 cells of `\mac_pe'.
+Finding duplicate cells in `\mac_pe'.
+Removed a total of 0 cells.
+
+5.6. Executing OPT_DFF pass (perform DFF optimizations).
+Adding SRST signal on $procdff$70 ($dff) from module mac_pe (D = \acc_next, Q = \acc, rval = 0).
+
+5.7. Executing OPT_CLEAN pass (remove unused cells and wires).
+Finding unused cells or wires in module \mac_pe..
+Removed 1 unused cells and 50 unused wires.
+<suppressed ~2 debug messages>
+
+5.8. Executing OPT_EXPR pass (perform const folding).
+Optimizing module mac_pe.
+
+5.9. Rerunning OPT passes. (Maybe there is more to do..)
+
+5.10. Executing OPT_MUXTREE pass (detect dead branches in mux trees).
+Running muxtree optimizer on module \mac_pe..
+  Creating internal representation of mux trees.
+  Evaluating internal representation of mux trees.
+  Analyzing evaluation results.
+Removed 0 multiplexer ports.
+<suppressed ~10 debug messages>
+
+5.11. Executing OPT_REDUCE pass (consolidate $*mux and $reduce_* inputs).
+  Optimizing cells in module \mac_pe.
+Performed a total of 0 changes.
+
+5.12. Executing OPT_MERGE pass (detect identical cells).
+Finding identical cells in module `\mac_pe'.
+Computing hashes of 13 cells of `\mac_pe'.
+Finding duplicate cells in `\mac_pe'.
+Removed a total of 0 cells.
+
+5.13. Executing OPT_DFF pass (perform DFF optimizations).
+Adding SRST signal on $auto$ff.cc:337:slice$71 ($sdff) from module mac_pe (D = $2\acc_next[31:0], Q = \acc, rval = 0).
+Adding EN signal on $auto$ff.cc:337:slice$72 ($sdff) from module mac_pe (D = $3\acc_next[31:0], Q = \acc).
+
+5.14. Executing OPT_CLEAN pass (remove unused cells and wires).
+Finding unused cells or wires in module \mac_pe..
+Removed 2 unused cells and 2 unused wires.
+<suppressed ~4 debug messages>
+
+5.15. Executing OPT_EXPR pass (perform const folding).
+Optimizing module mac_pe.
+
+5.16. Rerunning OPT passes. (Maybe there is more to do..)
+
+5.17. Executing OPT_MUXTREE pass (detect dead branches in mux trees).
+Running muxtree optimizer on module \mac_pe..
+  Creating internal representation of mux trees.
+  Evaluating internal representation of mux trees.
+  Analyzing evaluation results.
+Removed 0 multiplexer ports.
+<suppressed ~8 debug messages>
+
+5.18. Executing OPT_REDUCE pass (consolidate $*mux and $reduce_* inputs).
+  Optimizing cells in module \mac_pe.
+Performed a total of 0 changes.
+
+5.19. Executing OPT_MERGE pass (detect identical cells).
+Finding identical cells in module `\mac_pe'.
+Computing hashes of 12 cells of `\mac_pe'.
+Finding duplicate cells in `\mac_pe'.
+Removed a total of 0 cells.
+
+5.20. Executing OPT_DFF pass (perform DFF optimizations).
+
+5.21. Executing OPT_CLEAN pass (remove unused cells and wires).
+Finding unused cells or wires in module \mac_pe..
+
+5.22. Executing OPT_EXPR pass (perform const folding).
+Optimizing module mac_pe.
+
+5.23. Finished fast OPT passes. (There is nothing left to do.)
+
+6. Executing FSM pass (extract and optimize FSM).
+
+6.1. Executing FSM_DETECT pass (finding FSMs in design).
+
+6.2. Executing FSM_EXTRACT pass (extracting FSM from design).
+
+6.3. Executing FSM_OPT pass (simple optimizations of FSMs).
+
+6.4. Executing OPT_CLEAN pass (remove unused cells and wires).
+Finding unused cells or wires in module \mac_pe..
+
+6.5. Executing FSM_OPT pass (simple optimizations of FSMs).
+
+6.6. Executing FSM_RECODE pass (re-assigning FSM state encoding).
+
+6.7. Executing FSM_INFO pass (dumping all available information on FSM cells).
+
+6.8. Executing FSM_MAP pass (mapping FSMs to basic logic).
+
+7. Executing OPT pass (performing simple optimizations).
+
+7.1. Executing OPT_EXPR pass (perform const folding).
+Optimizing module mac_pe.
+
+7.2. Executing OPT_MERGE pass (detect identical cells).
+Finding identical cells in module `\mac_pe'.
+Computing hashes of 12 cells of `\mac_pe'.
+Finding duplicate cells in `\mac_pe'.
+Removed a total of 0 cells.
+
+7.3. Executing OPT_MUXTREE pass (detect dead branches in mux trees).
+Running muxtree optimizer on module \mac_pe..
+  Creating internal representation of mux trees.
+  Evaluating internal representation of mux trees.
+  Analyzing evaluation results.
+Removed 0 multiplexer ports.
+<suppressed ~8 debug messages>
+
+7.4. Executing OPT_REDUCE pass (consolidate $*mux and $reduce_* inputs).
+  Optimizing cells in module \mac_pe.
+Performed a total of 0 changes.
+
+7.5. Executing OPT_MERGE pass (detect identical cells).
+Finding identical cells in module `\mac_pe'.
+Computing hashes of 12 cells of `\mac_pe'.
+Finding duplicate cells in `\mac_pe'.
+Removed a total of 0 cells.
+
+7.6. Executing OPT_DFF pass (perform DFF optimizations).
+
+7.7. Executing OPT_CLEAN pass (remove unused cells and wires).
+Finding unused cells or wires in module \mac_pe..
+
+7.8. Executing OPT_EXPR pass (perform const folding).
+Optimizing module mac_pe.
+
+7.9. Finished fast OPT passes. (There is nothing left to do.)
+
+8. Executing TECHMAP pass (map to technology primitives).
+
+8.1. Executing Verilog-2005 frontend: /foss/tools/yosys/bin/../share/yosys/techmap.v
+Parsing Verilog input from `/foss/tools/yosys/bin/../share/yosys/techmap.v' to AST representation.
+Generating RTLIL representation for module `\_90_simplemap_bool_ops'.
+Generating RTLIL representation for module `\_90_simplemap_reduce_ops'.
+Generating RTLIL representation for module `\_90_simplemap_logic_ops'.
+Generating RTLIL representation for module `\_90_simplemap_compare_ops'.
+Generating RTLIL representation for module `\_90_simplemap_various'.
+Generating RTLIL representation for module `\_90_simplemap_registers'.
+Generating RTLIL representation for module `\_90_shift_ops_shr_shl_sshl_sshr'.
+Generating RTLIL representation for module `\_90_shift_shiftx'.
+Generating RTLIL representation for module `\_90_fa'.
+Generating RTLIL representation for module `\_90_lcu_brent_kung'.
+Generating RTLIL representation for module `\_90_alu'.
+Generating RTLIL representation for module `\_90_macc'.
+Generating RTLIL representation for module `\_90_alumacc'.
+Generating RTLIL representation for module `$__div_mod_u'.
+Generating RTLIL representation for module `$__div_mod_trunc'.
+Generating RTLIL representation for module `\_90_div'.
+Generating RTLIL representation for module `\_90_mod'.
+Generating RTLIL representation for module `$__div_mod_floor'.
+Generating RTLIL representation for module `\_90_divfloor'.
+Generating RTLIL representation for module `\_90_modfloor'.
+Generating RTLIL representation for module `\_90_pow'.
+Generating RTLIL representation for module `\_90_demux'.
+Generating RTLIL representation for module `\_90_lut'.
+Generating RTLIL representation for module `$connect'.
+Generating RTLIL representation for module `$input_port'.
+Successfully finished Verilog frontend.
+
+8.2. Continuing TECHMAP pass.
+Running "alumacc" on wrapper $extern:wrap:$mul:Y_WIDTH=32:B_WIDTH=32:A_WIDTH=32:B_SIGNED=1:A_SIGNED=1:394426c56d1a028ba8fdd5469b163e04011def47.
+Using template $extern:wrap:$mul:Y_WIDTH=32:B_WIDTH=32:A_WIDTH=32:B_SIGNED=1:A_SIGNED=1:394426c56d1a028ba8fdd5469b163e04011def47 for cells of type $extern:wrap:$mul:Y_WIDTH=32:B_WIDTH=32:A_WIDTH=32:B_SIGNED=1:A_SIGNED=1:394426c56d1a028ba8fdd5469b163e04011def47.
+Running "alumacc" on wrapper $extern:wrap:$add:Y_WIDTH=33:B_WIDTH=33:A_WIDTH=33:B_SIGNED=1:A_SIGNED=1:394426c56d1a028ba8fdd5469b163e04011def47.
+Using template $extern:wrap:$add:Y_WIDTH=33:B_WIDTH=33:A_WIDTH=33:B_SIGNED=1:A_SIGNED=1:394426c56d1a028ba8fdd5469b163e04011def47 for cells of type $extern:wrap:$add:Y_WIDTH=33:B_WIDTH=33:A_WIDTH=33:B_SIGNED=1:A_SIGNED=1:394426c56d1a028ba8fdd5469b163e04011def47.
+Running "alumacc" on wrapper $extern:wrap:$lt:Y_WIDTH=1:B_WIDTH=33:A_WIDTH=33:B_SIGNED=1:A_SIGNED=1:394426c56d1a028ba8fdd5469b163e04011def47.
+Using template $extern:wrap:$lt:Y_WIDTH=1:B_WIDTH=33:A_WIDTH=33:B_SIGNED=1:A_SIGNED=1:394426c56d1a028ba8fdd5469b163e04011def47 for cells of type $extern:wrap:$lt:Y_WIDTH=1:B_WIDTH=33:A_WIDTH=33:B_SIGNED=1:A_SIGNED=1:394426c56d1a028ba8fdd5469b163e04011def47.
+Running "alumacc" on wrapper $extern:wrap:$gt:Y_WIDTH=1:B_WIDTH=33:A_WIDTH=33:B_SIGNED=1:A_SIGNED=1:394426c56d1a028ba8fdd5469b163e04011def47.
+Using template $extern:wrap:$gt:Y_WIDTH=1:B_WIDTH=33:A_WIDTH=33:B_SIGNED=1:A_SIGNED=1:394426c56d1a028ba8fdd5469b163e04011def47 for cells of type $extern:wrap:$gt:Y_WIDTH=1:B_WIDTH=33:A_WIDTH=33:B_SIGNED=1:A_SIGNED=1:394426c56d1a028ba8fdd5469b163e04011def47.
+Using extmapper simplemap for cells of type $mux.
+Using extmapper simplemap for cells of type $reduce_or.
+Using extmapper simplemap for cells of type $sdffe.
+Using extmapper maccmap for cells of type $macc_v2.
+  add { \a [7] \a [7] \a [7] \a [7] \a [7] \a [7] \a [7] \a [7] \a [7] \a [7] \a [7] \a [7] \a [7] \a [7] \a [7] \a [7] \a [7] \a [7] \a [7] \a [7] \a [7] \a [7] \a [7] \a [7] \a } * { \b [7] \b [7] \b [7] \b [7] \b [7] \b [7] \b [7] \b [7] \b [7] \b [7] \b [7] \b [7] \b [7] \b [7] \b [7] \b [7] \b [7] \b [7] \b [7] \b [7] \b [7] \b [7] \b [7] \b [7] \b } (32x32 bits, signed)
+Using template $paramod$c919145689889b3071b5e9ebc7976635b658110f\_90_alu for cells of type $alu.
+Using extmapper simplemap for cells of type $xor.
+Using extmapper simplemap for cells of type $or.
+Using extmapper simplemap for cells of type $reduce_and.
+Using extmapper simplemap for cells of type $not.
+Using extmapper simplemap for cells of type $and.
+Using template $paramod\_90_fa\WIDTH=32'00000000000000000000000000100000 for cells of type $fa.
+Using template $paramod$fbc7873bff55778c0b3173955b7e4bce1d9d6834\_90_alu for cells of type $alu.
+Using template $paramod\_90_fa\WIDTH=32'00000000000000000000000000100001 for cells of type $fa.
+Using template $paramod\_90_lcu_brent_kung\WIDTH=32'00000000000000000000000000100001 for cells of type $lcu.
+Using extmapper simplemap for cells of type $pos.
+Using template $paramod\_90_lcu_brent_kung\WIDTH=32'00000000000000000000000000100000 for cells of type $lcu.
+No more expansions possible.
+<suppressed ~1272 debug messages>
+
+9. Executing OPT pass (performing simple optimizations).
+
+9.1. Executing OPT_EXPR pass (perform const folding).
+Optimizing module mac_pe.
+<suppressed ~3984 debug messages>
+
+9.2. Executing OPT_MERGE pass (detect identical cells).
+Finding identical cells in module `\mac_pe'.
+Computing hashes of 3837 cells of `\mac_pe'.
+Finding duplicate cells in `\mac_pe'.
+Computing hashes of 3353 cells of `\mac_pe'.
+Finding duplicate cells in `\mac_pe'.
+Computing hashes of 3063 cells of `\mac_pe'.
+Finding duplicate cells in `\mac_pe'.
+Computing hashes of 2799 cells of `\mac_pe'.
+Finding duplicate cells in `\mac_pe'.
+Computing hashes of 2663 cells of `\mac_pe'.
+Finding duplicate cells in `\mac_pe'.
+Computing hashes of 2512 cells of `\mac_pe'.
+Finding duplicate cells in `\mac_pe'.
+Computing hashes of 2382 cells of `\mac_pe'.
+Finding duplicate cells in `\mac_pe'.
+Computing hashes of 2317 cells of `\mac_pe'.
+Finding duplicate cells in `\mac_pe'.
+Computing hashes of 2253 cells of `\mac_pe'.
+Finding duplicate cells in `\mac_pe'.
+Computing hashes of 2205 cells of `\mac_pe'.
+Finding duplicate cells in `\mac_pe'.
+Computing hashes of 2181 cells of `\mac_pe'.
+Finding duplicate cells in `\mac_pe'.
+Computing hashes of 2153 cells of `\mac_pe'.
+Finding duplicate cells in `\mac_pe'.
+Computing hashes of 2137 cells of `\mac_pe'.
+Finding duplicate cells in `\mac_pe'.
+Computing hashes of 2129 cells of `\mac_pe'.
+Finding duplicate cells in `\mac_pe'.
+Computing hashes of 2115 cells of `\mac_pe'.
+Finding duplicate cells in `\mac_pe'.
+<suppressed ~5166 debug messages>
+Removed a total of 1722 cells.
+
+9.3. Executing OPT_MUXTREE pass (detect dead branches in mux trees).
+Running muxtree optimizer on module \mac_pe..
+  Creating internal representation of mux trees.
+  No muxes found in this module.
+Removed 0 multiplexer ports.
+
+9.4. Executing OPT_REDUCE pass (consolidate $*mux and $reduce_* inputs).
+  Optimizing cells in module \mac_pe.
+Performed a total of 0 changes.
+
+9.5. Executing OPT_MERGE pass (detect identical cells).
+Finding identical cells in module `\mac_pe'.
+Computing hashes of 2115 cells of `\mac_pe'.
+Finding duplicate cells in `\mac_pe'.
+Removed a total of 0 cells.
+
+9.6. Executing OPT_DFF pass (perform DFF optimizations).
+
+9.7. Executing OPT_CLEAN pass (remove unused cells and wires).
+Finding unused cells or wires in module \mac_pe..
+Removed 268 unused cells and 781 unused wires.
+<suppressed ~269 debug messages>
+
+9.8. Executing OPT_EXPR pass (perform const folding).
+Optimizing module mac_pe.
+<suppressed ~52 debug messages>
+
+9.9. Rerunning OPT passes. (Maybe there is more to do..)
+
+9.10. Executing OPT_MUXTREE pass (detect dead branches in mux trees).
+Running muxtree optimizer on module \mac_pe..
+  Creating internal representation of mux trees.
+  No muxes found in this module.
+Removed 0 multiplexer ports.
+
+9.11. Executing OPT_REDUCE pass (consolidate $*mux and $reduce_* inputs).
+  Optimizing cells in module \mac_pe.
+Performed a total of 0 changes.
+
+9.12. Executing OPT_MERGE pass (detect identical cells).
+Finding identical cells in module `\mac_pe'.
+Computing hashes of 1795 cells of `\mac_pe'.
+Finding duplicate cells in `\mac_pe'.
+Computing hashes of 1790 cells of `\mac_pe'.
+Finding duplicate cells in `\mac_pe'.
+Computing hashes of 1787 cells of `\mac_pe'.
+Finding duplicate cells in `\mac_pe'.
+Computing hashes of 1786 cells of `\mac_pe'.
+Finding duplicate cells in `\mac_pe'.
+Computing hashes of 1784 cells of `\mac_pe'.
+Finding duplicate cells in `\mac_pe'.
+<suppressed ~33 debug messages>
+Removed a total of 11 cells.
+
+9.13. Executing OPT_DFF pass (perform DFF optimizations).
+
+9.14. Executing OPT_CLEAN pass (remove unused cells and wires).
+Finding unused cells or wires in module \mac_pe..
+
+9.15. Executing OPT_EXPR pass (perform const folding).
+Optimizing module mac_pe.
+
+9.16. Rerunning OPT passes. (Maybe there is more to do..)
+
+9.17. Executing OPT_MUXTREE pass (detect dead branches in mux trees).
+Running muxtree optimizer on module \mac_pe..
+  Creating internal representation of mux trees.
+  No muxes found in this module.
+Removed 0 multiplexer ports.
+
+9.18. Executing OPT_REDUCE pass (consolidate $*mux and $reduce_* inputs).
+  Optimizing cells in module \mac_pe.
+Performed a total of 0 changes.
+
+9.19. Executing OPT_MERGE pass (detect identical cells).
+Finding identical cells in module `\mac_pe'.
+Computing hashes of 1784 cells of `\mac_pe'.
+Finding duplicate cells in `\mac_pe'.
+Removed a total of 0 cells.
+
+9.20. Executing OPT_DFF pass (perform DFF optimizations).
+
+9.21. Executing OPT_CLEAN pass (remove unused cells and wires).
+Finding unused cells or wires in module \mac_pe..
+
+9.22. Executing OPT_EXPR pass (perform const folding).
+Optimizing module mac_pe.
+
+9.23. Finished fast OPT passes. (There is nothing left to do.)
+
+10. Executing ABC pass (technology mapping using ABC).
+
+10.1. Summary of detected clock domains:
+  1784 cells in clk=\clk, en=\en, arst={ }, srst=$auto$simple.cc:254:combine_resets$73
+
+10.2. Extracting gate netlist of module `\mac_pe' to `<abc-temp-dir>/input.blif'..
+Found matching posedge clock domain: \clk, enabled by \en, synchronously reset by $auto$simple.cc:254:combine_resets$73
+
+10.2.1. Executed ABC.
+Extracted 1752 gates and 1805 wires to a netlist network with 51 inputs and 34 outputs.
+Running ABC script: <abc-temp-dir>/abc.script
+ABC: UC Berkeley, ABC 1.01 (compiled Dec 12 2026 17:16:32)
+ABC: abc 01> empty
+ABC: abc 01> source <abc-temp-dir>/abc.script
+ABC: + read_blif <abc-temp-dir>/input.blif 
+ABC: + read_scl /tmp/yosys-liberty-scl-cache-1000/yosys_merged_f95debda.scl 
+ABC: Warning: Detected 9 multi-output cells (for example, "sky130_fd_sc_hd__fa_1").
+ABC: + strash 
+ABC: + &get -n 
+ABC: + &fraig -x 
+ABC: + &put 
+ABC: + scorr 
+ABC: Warning: The network is combinational (run "fraig" or "fraig_sweep").
+ABC: + dc2 
+ABC: + dretime 
+ABC: + strash 
+ABC: + &get -n 
+ABC: + &dch -f 
+ABC: + &nf 
+ABC: + &put 
+ABC: + write_blif <abc-temp-dir>/output.blif 
+ABC: 
+ABC: YOSYS_ABC_DONE 
+ABC: abc 07> echo YOSYS_ABC_END
+
+10.2.2. Re-integrating ABC results.
+ABC RESULTS:   sky130_fd_sc_hd__a2111oi_0 cells:        1
+ABC RESULTS:   sky130_fd_sc_hd__a211oi_1 cells:        3
+ABC RESULTS:   sky130_fd_sc_hd__a21boi_0 cells:        4
+ABC RESULTS:   sky130_fd_sc_hd__a21o_1 cells:        5
+ABC RESULTS:   sky130_fd_sc_hd__a21oi_1 cells:       60
+ABC RESULTS:   sky130_fd_sc_hd__a22o_1 cells:        2
+ABC RESULTS:   sky130_fd_sc_hd__a22oi_1 cells:        4
+ABC RESULTS:   sky130_fd_sc_hd__a31oi_1 cells:        1
+ABC RESULTS:   sky130_fd_sc_hd__a32oi_1 cells:        2
+ABC RESULTS:   sky130_fd_sc_hd__and2_0 cells:       18
+ABC RESULTS:   sky130_fd_sc_hd__and3_1 cells:        7
+ABC RESULTS:   sky130_fd_sc_hd__and4_1 cells:        2
+ABC RESULTS:   sky130_fd_sc_hd__clkinv_1 cells:       14
+ABC RESULTS:   sky130_fd_sc_hd__lpflow_inputiso1p_1 cells:       13
+ABC RESULTS:   sky130_fd_sc_hd__lpflow_isobufsrc_1 cells:       10
+ABC RESULTS:   sky130_fd_sc_hd__maj3_1 cells:       96
+ABC RESULTS:   sky130_fd_sc_hd__mux2_1 cells:        1
+ABC RESULTS:   sky130_fd_sc_hd__mux2i_1 cells:        4
+ABC RESULTS:   sky130_fd_sc_hd__nand2_1 cells:       93
+ABC RESULTS:   sky130_fd_sc_hd__nand2b_1 cells:       16
+ABC RESULTS:   sky130_fd_sc_hd__nand3_1 cells:       19
+ABC RESULTS:   sky130_fd_sc_hd__nand3b_1 cells:        2
+ABC RESULTS:   sky130_fd_sc_hd__nand4_1 cells:        2
+ABC RESULTS:   sky130_fd_sc_hd__nand4b_1 cells:        1
+ABC RESULTS:   sky130_fd_sc_hd__nor2_1 cells:       27
+ABC RESULTS:   sky130_fd_sc_hd__nor2b_1 cells:        2
+ABC RESULTS:   sky130_fd_sc_hd__nor3_1 cells:        4
+ABC RESULTS:   sky130_fd_sc_hd__nor3b_1 cells:        1
+ABC RESULTS:   sky130_fd_sc_hd__o211ai_1 cells:        2
+ABC RESULTS:   sky130_fd_sc_hd__o21a_1 cells:        8
+ABC RESULTS:   sky130_fd_sc_hd__o21ai_0 cells:       32
+ABC RESULTS:   sky130_fd_sc_hd__o21bai_1 cells:        1
+ABC RESULTS:   sky130_fd_sc_hd__o22ai_1 cells:        4
+ABC RESULTS:   sky130_fd_sc_hd__o2bb2ai_1 cells:        2
+ABC RESULTS:   sky130_fd_sc_hd__o311ai_0 cells:        1
+ABC RESULTS:   sky130_fd_sc_hd__o31a_1 cells:        1
+ABC RESULTS:   sky130_fd_sc_hd__o31ai_1 cells:        1
+ABC RESULTS:   sky130_fd_sc_hd__o41a_1 cells:        1
+ABC RESULTS:   sky130_fd_sc_hd__o41ai_1 cells:        2
+ABC RESULTS:   sky130_fd_sc_hd__or4_1 cells:        1
+ABC RESULTS:   sky130_fd_sc_hd__xnor2_1 cells:      147
+ABC RESULTS:   sky130_fd_sc_hd__xnor3_1 cells:       40
+ABC RESULTS:   sky130_fd_sc_hd__xor2_1 cells:       76
+ABC RESULTS:   sky130_fd_sc_hd__xor3_1 cells:       22
+ABC RESULTS:        internal signals:     1720
+ABC RESULTS:           input signals:       51
+ABC RESULTS:          output signals:       34
+Removing temp directory.
+Removing global temp directory.
+
+11. Executing OPT_CLEAN pass (remove unused cells and wires).
+Finding unused cells or wires in module \mac_pe..
+Removed 0 unused cells and 485 unused wires.
+<suppressed ~4 debug messages>
+
+12. Printing statistics.
+
+=== mac_pe ===
+
+        +----------Local Count, excluding submodules.
+        |        +-Local Area, excluding submodules.
+        |        | 
+      734        - wires
+      904        - wire bits
+       11        - public wires
+      150        - public wire bits
+        8        - ports
+       53        - port bits
+      787  6.3E+03 cells
+       32        -   $_SDFFE_PP0P_
+        1    8.758   sky130_fd_sc_hd__a2111oi_0
+        3   22.522   sky130_fd_sc_hd__a211oi_1
+        4   30.029   sky130_fd_sc_hd__a21boi_0
+        5   37.536   sky130_fd_sc_hd__a21o_1
+       60  300.288   sky130_fd_sc_hd__a21oi_1
+        2   17.517   sky130_fd_sc_hd__a22o_1
+        4   30.029   sky130_fd_sc_hd__a22oi_1
+        1    6.256   sky130_fd_sc_hd__a31oi_1
+        2   17.517   sky130_fd_sc_hd__a32oi_1
+       18  112.608   sky130_fd_sc_hd__and2_0
+        7   43.792   sky130_fd_sc_hd__and3_1
+        2   17.517   sky130_fd_sc_hd__and4_1
+       14    52.55   sky130_fd_sc_hd__clkinv_1
+       13   81.328   sky130_fd_sc_hd__lpflow_inputiso1p_1
+       10    62.56   sky130_fd_sc_hd__lpflow_isobufsrc_1
+       96  960.922   sky130_fd_sc_hd__maj3_1
+        1   11.261   sky130_fd_sc_hd__mux2_1
+        4   40.038   sky130_fd_sc_hd__mux2i_1
+       93  349.085   sky130_fd_sc_hd__nand2_1
+       16  100.096   sky130_fd_sc_hd__nand2b_1
+       19   95.091   sky130_fd_sc_hd__nand3_1
+        2   15.014   sky130_fd_sc_hd__nand3b_1
+        2   12.512   sky130_fd_sc_hd__nand4_1
+        1    8.758   sky130_fd_sc_hd__nand4b_1
+       27  101.347   sky130_fd_sc_hd__nor2_1
+        2   12.512   sky130_fd_sc_hd__nor2b_1
+        4   20.019   sky130_fd_sc_hd__nor3_1
+        1    7.507   sky130_fd_sc_hd__nor3b_1
+        2   15.014   sky130_fd_sc_hd__o211ai_1
+        8   60.058   sky130_fd_sc_hd__o21a_1
+       32  160.154   sky130_fd_sc_hd__o21ai_0
+        1    7.507   sky130_fd_sc_hd__o21bai_1
+        4   25.024   sky130_fd_sc_hd__o22ai_1
+        2   17.517   sky130_fd_sc_hd__o2bb2ai_1
+        1    8.758   sky130_fd_sc_hd__o311ai_0
+        1    8.758   sky130_fd_sc_hd__o31a_1
+        1    7.507   sky130_fd_sc_hd__o31ai_1
+        1   11.261   sky130_fd_sc_hd__o41a_1
+        2   17.517   sky130_fd_sc_hd__o41ai_1
+        1    7.507   sky130_fd_sc_hd__or4_1
+      147 1.29E+03   sky130_fd_sc_hd__xnor2_1
+       40  900.864   sky130_fd_sc_hd__xnor3_1
+       76  665.638   sky130_fd_sc_hd__xor2_1
+       22  523.002   sky130_fd_sc_hd__xor3_1
+
+   Area for cell type $_SDFFE_PP0P_ is unknown!
+
+   Chip area for module '\mac_pe': 6298.540800
+     of which used for sequential elements: 0.000000 (0.00%)
+
+End of script. Logfile hash: ede8a016da, time: 4.23s, user: 0.38s, system: 0.10s, MEM: 55.79 MB peak
+Yosys 0.71 (git sha1 b4c586fd3, Release, GNU /usr/bin/c++ 13.3.0)
+Time spent: 92% 1x abc (3 sec), 1% 11x opt_clean (0 sec), ...

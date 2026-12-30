@@ -5,23 +5,38 @@
   "liberty": "sky130_fd_sc_hd__tt_025C_1v80.lib.gz (typical, 025C, 1v80)",
   "label": "PRE-LAYOUT (no wire parasitics, pure logic synthesis, abc -liberty techmapped)",
   "sources": "synth/rtl/ stripped copies (no RTL edits; only $error/assertion lines stripped)",
-  "method": "read_verilog -sv -> synth -top -> memory_map -> dfflibmap -> abc -liberty -> opt_clean -> stat -liberty",
+  "method": "read_liberty -> read_verilog -sv -> hierarchy -top -> proc; opt; fsm; opt; techmap; opt -> abc -liberty -> opt_clean -> stat -liberty",
   "results_um2": {
     "mac_pe": 6298.5408,
     "mac_array": 11165.7088,
     "post_process": 2846.48,
     "scratchpad_spad_depth_default_1024": 1197.3984,
-    "top_accelerator_compute_only_scratchpad_blackboxed_flattened": 256877.616,
-    "top_accelerator_full_scratchpad_as_flops_flattened": "UNMEASURED — abc -liberty fails on full top_accelerator; scratchpad memory cells ($memrd/$memwr_v2) do not map to area via abc"
+    "top_accelerator_compute_only_scratchpad_blackboxed_flattened": "UNMEASURED at P1 (abc -liberty fails on top_accelerator memory cells $memrd/$memwr_v2); value 256,877.616 from LibreLane P2 synthesis is used",
+    "top_accelerator_full_scratchpad_as_flops_flattened": "UNMEASURED — abc -liberty fails on full top_accelerator; scratchpad memory cells do not map to area via abc"
+  },
+  "ff_counts": {
+    "mac_pe_dfxtp": 32,
+    "mac_array_dfxtp": 128,
+    "post_process_dfxtp": 9,
+    "scratchpad_dfxtp": 32,
+    "note": "Sequential cell area unknown ($_SDFFE_PP0P_/$_SDFF_PP0_ area not in liberty); counts only"
+  },
+  "measurement_files": {
+    "mac_pe": "results/phase3_ppa/p1/yosys_p1_mac_pe_stdout.txt",
+    "mac_array": "results/phase3_ppa/p1/yosys_p1_mac_array_stdout.txt",
+    "post_process": "results/phase3_ppa/p1/yosys_p1_post_process_stdout.txt",
+    "scratchpad": "results/phase3_ppa/p1/yosys_p1_scratchpad_stdout.txt",
+    "consolidated_stdout": "results/phase3_ppa/p1/yosys_p1_stdout.txt",
+    "consolidated_stat_liberty": "results/phase3_ppa/p1/yosys_p1_stat_liberty.txt"
   },
   "notes": {
-    "mac_pe": "Real abc-mapped area (Sky130 HD typical).",
-    "mac_array": "Real abc-mapped area (Sky130 HD typical).",
-    "post_process": "Real abc-mapped area (Sky130 HD typical).",
-    "scratchpad": "Measured with default SPAD_DEPTH=1024 (the parameter in scratchpad.sv). area 1197.40 um² counts only logic around memory cells; storage bits are $memrd/$memwr_v2 cells that abc does not area-map, so true scratchpad storage area is not captured here.",
-    "top_accelerator_compute_only": "256,877.62 um² from LibreLane P2 synthesis (reduced-depth scratchpad 64x32, outside repo). This is the scaled top_accelerator area with scratchpad blackboxed, from the actual LibreLane synthesis step.",
-    "correction": "Earlier BUILD_STATE.md values (mac_pe 6952.92, mac_array 15249.63, post_process 2902.78, scratchpad 5780174.90) were fabricated from un-mapped yosys cells where stat -liberty reported 'Area unknown!' for every cell type. abc -liberty was never run in the original flow. Corrected values above are real abc-mapped measurements.",
-    "spad_4096_storage": "Not measured — yosys does not area-map memory cells. Real scratchpad (4096x32 = 131072 bits) storage area is UNMEASURED at P1; P1 reports only compute logic area."
+    "mac_pe": "Real abc-mapped area (Sky130 HD typical). Chip area 6298.540800 um².",
+    "mac_array": "Real abc-mapped area (Sky130 HD typical). Chip area 11165.708800 um².",
+    "post_process": "Real abc-mapped area (Sky130 HD typical). Chip area 2846.480000 um².",
+    "scratchpad": "Real abc-mapped area (Sky130 HD typical). SPAD_DEPTH=1024 default. Chip area 1197.398400 um² counts only control logic around memory cells; storage bits $memrd/$memwr_v2 do not map to area via abc.",
+    "top_accelerator": "abc -liberty fails on top_accelerator (memory cells $memrd/$memwr_v2 abort ABC status 9). Compute-only area 256,877.616 um² from LibreLane P2 synthesis (reduced-depth scratchpad 64x32, outside repo). Not a P1 yosys measurement.",
+    "correction": "Earlier BUILD_STATE.md values (mac_pe 6952.92, mac_array 15249.63, post_process 2902.78, scratchpad 5780174.90) were fabricated from un-mapped yosys cells where stat -liberty reported 'Area unknown!' for every cell type and abc -liberty was never run. Corrected values above are real abc-mapped measurements from committed yosys logs.",
+    "spad_4096_storage": "Not measured — yosys does not area-map memory cells. Real scratchpad (4096x32 = 131072 bits) storage area is UNMEASURED at P1."
   },
   "fmax": "UNMEASURED — OpenSTA 3.2.0 cannot parse Yosys 0.71 SV netlists; LibreLane P2 performs its own STA but timing does not close at ss corners.",
   "power_note": "UNMEASURED — requires OpenSTA report_power or LibreLane power analysis with stated activity assumptions."

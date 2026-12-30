@@ -1,0 +1,87 @@
+
+ /----------------------------------------------------------------------------\
+ |  yosys -- Yosys Open SYnthesis Suite                                       |
+ |  Copyright (C) 2012 - 2026  Claire Xenia Wolf <claire@yosyshq.com>         |
+ |  Distributed under an ISC-like license, type "license" to see terms        |
+ \----------------------------------------------------------------------------/
+ Yosys 0.71 (git sha1 b4c586fd3, Release, GNU /usr/bin/c++ 13.3.0)
+
+-- Executing script file `/env/p1_scratchpad.ys' --
+
+1. Executing Liberty frontend: /foss/pdks/sky130A/libs.ref/sky130_fd_sc_hd/lib/sky130_fd_sc_hd__tt_025C_1v80.lib.gz
+Imported 428 cell types from liberty file.
+
+2. Executing Verilog-2005 frontend: /work/synth/rtl/scratchpad.sv
+Parsing SystemVerilog input from `/work/synth/rtl/scratchpad.sv' to AST representation.
+Generating RTLIL representation for module `\scratchpad'.
+Successfully finished Verilog frontend.
+
+3. Executing HIERARCHY pass (managing design hierarchy).
+
+3.1. Analyzing design hierarchy..
+Top module:  \scratchpad
+
+3.2. Analyzing design hierarchy..
+Top module:  \scratchpad
+Removed 0 unused modules.
+
+4. Executing PROC pass (convert processes to netlists).
+
+4.1. Executing PROC_CLEAN pass (remove empty switches from decision trees).
+Removing empty process `scratchpad.$/work/synth/rtl/scratchpad.sv:36$proc$3110'.
+Cleaned up 0 empty switches.
+
+4.2. Executing PROC_RMDEAD pass (remove dead branches from decision trees).
+Marked 1 switch rules as full_case in process $/work/synth/rtl/scratchpad.sv:75$proc$3109 in module scratchpad.
+Marked 1 switch rules as full_case in process $/work/synth/rtl/scratchpad.sv:68$proc$3105 in module scratchpad.
+Marked 3 switch rules as full_case in process $/work/synth/rtl/scratchpad.sv:52$proc$1029 in module scratchpad.
+Removed a total of 0 dead cases.
+
+4.3. Executing PROC_PRUNE pass (remove redundant assignments in processes).
+12. Printing statistics.
+
+=== scratchpad ===
+
+        +----------Local Count, excluding submodules.
+        |        +-Local Area, excluding submodules.
+        |        | 
+       17        - wires
+      329        - wire bits
+        9        - public wires
+      119        - public wire bits
+        6        - ports
+       77        - port bits
+        2        - memories
+    32768        - memory bits
+     1176  1.2E+03 cells
+       32        -   $_SDFF_PP0_
+        2        -   $memrd
+     1026        -   $memwr_v2
+        1    8.758   sky130_fd_sc_hd__and3b_1
+       41  410.394   sky130_fd_sc_hd__and4b_1
+       32  360.346   sky130_fd_sc_hd__mux2_1
+        1    7.507   sky130_fd_sc_hd__nor3b_1
+       41  410.394   sky130_fd_sc_hd__nor4bb_1
+
+   Area for cell type $_SDFF_PP0_ is unknown!
+   Area for cell type $memrd is unknown!
+   Area for cell type $memwr_v2 is unknown!
+
+   Chip area for module '\scratchpad': 1197.398400
+     of which used for sequential elements: 0.000000 (0.00%)
+
+End of script. Logfile hash: 08f963a33d, time: 2.91s, user: 2.60s, system: 0.10s, MEM: 71.52 MB peak
+...
+... [trimmed] ...
+       41  410.394   sky130_fd_sc_hd__nor4bb_1
+
+   Area for cell type $_SDFF_PP0_ is unknown!
+   Area for cell type $memrd is unknown!
+   Area for cell type $memwr_v2 is unknown!
+
+   Chip area for module '\scratchpad': 1197.398400
+     of which used for sequential elements: 0.000000 (0.00%)
+
+End of script. Logfile hash: 08f963a33d, time: 2.91s, user: 2.60s, system: 0.10s, MEM: 71.52 MB peak
+Yosys 0.71 (git sha1 b4c586fd3, Release, GNU /usr/bin/c++ 13.3.0)
+Time spent: 40% 1x proc_mux (1 sec), 24% 1x proc_dff (0 sec), ...

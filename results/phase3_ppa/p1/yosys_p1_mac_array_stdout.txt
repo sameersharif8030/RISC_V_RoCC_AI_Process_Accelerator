@@ -1,0 +1,588 @@
+
+ /----------------------------------------------------------------------------\
+ |  yosys -- Yosys Open SYnthesis Suite                                       |
+ |  Copyright (C) 2012 - 2026  Claire Xenia Wolf <claire@yosyshq.com>         |
+ |  Distributed under an ISC-like license, type "license" to see terms        |
+ \----------------------------------------------------------------------------/
+ Yosys 0.71 (git sha1 b4c586fd3, Release, GNU /usr/bin/c++ 13.3.0)
+
+-- Executing script file `/env/p1_mac_array.ys' --
+
+1. Executing Liberty frontend: /foss/pdks/sky130A/libs.ref/sky130_fd_sc_hd/lib/sky130_fd_sc_hd__tt_025C_1v80.lib.gz
+Imported 428 cell types from liberty file.
+
+2. Executing Verilog-2005 frontend: /work/synth/rtl/mac_array.sv
+Parsing SystemVerilog input from `/work/synth/rtl/mac_array.sv' to AST representation.
+Generating RTLIL representation for module `\mac_array'.
+Warning: Replacing memory \w_reg with list of registers. See /work/synth/rtl/mac_array.sv:53
+Successfully finished Verilog frontend.
+
+3. Executing HIERARCHY pass (managing design hierarchy).
+
+3.1. Analyzing design hierarchy..
+Top module:  \mac_array
+
+3.2. Analyzing design hierarchy..
+Top module:  \mac_array
+Removed 0 unused modules.
+
+4. Executing PROC pass (convert processes to netlists).
+
+4.1. Executing PROC_CLEAN pass (remove empty switches from decision trees).
+Cleaned up 0 empty switches.
+
+4.2. Executing PROC_RMDEAD pass (remove dead branches from decision trees).
+Marked 1 switch rules as full_case in process $/work/synth/rtl/mac_array.sv:51$proc$69 in module mac_array.
+Marked 1 switch rules as full_case in process $/work/synth/rtl/mac_array.sv:51$proc$68 in module mac_array.
+Marked 1 switch rules as full_case in process $/work/synth/rtl/mac_array.sv:51$proc$67 in module mac_array.
+Marked 1 switch rules as full_case in process $/work/synth/rtl/mac_array.sv:51$proc$66 in module mac_array.
+Marked 1 switch rules as full_case in process $/work/synth/rtl/mac_array.sv:51$proc$65 in module mac_array.
+Marked 1 switch rules as full_case in process $/work/synth/rtl/mac_array.sv:51$proc$64 in module mac_array.
+Marked 1 switch rules as full_case in process $/work/synth/rtl/mac_array.sv:51$proc$63 in module mac_array.
+Marked 1 switch rules as full_case in process $/work/synth/rtl/mac_array.sv:51$proc$62 in module mac_array.
+Marked 1 switch rules as full_case in process $/work/synth/rtl/mac_array.sv:51$proc$61 in module mac_array.
+Marked 1 switch rules as full_case in process $/work/synth/rtl/mac_array.sv:51$proc$60 in module mac_array.
+Marked 1 switch rules as full_case in process $/work/synth/rtl/mac_array.sv:51$proc$59 in module mac_array.
+Marked 1 switch rules as full_case in process $/work/synth/rtl/mac_array.sv:51$proc$58 in module mac_array.
+Marked 1 switch rules as full_case in process $/work/synth/rtl/mac_array.sv:51$proc$57 in module mac_array.
+Marked 1 switch rules as full_case in process $/work/synth/rtl/mac_array.sv:51$proc$56 in module mac_array.
+Marked 1 switch rules as full_case in process $/work/synth/rtl/mac_array.sv:51$proc$55 in module mac_array.
+Marked 1 switch rules as full_case in process $/work/synth/rtl/mac_array.sv:51$proc$54 in module mac_array.
+Removed a total of 0 dead cases.
+
+4.3. Executing PROC_PRUNE pass (remove redundant assignments in processes).
+Removed 0 redundant assignments.
+Promoted 34 assignments to connections.
+
+4.4. Executing PROC_INIT pass (extract init attributes).
+
+4.5. Executing PROC_ARST pass (detect async resets in processes).
+
+4.6. Executing PROC_ROM pass (convert switches to ROMs).
+Converted 0 switches.
+<suppressed ~32 debug messages>
+
+4.7. Executing PROC_MUX pass (convert decision trees to multiplexers).
+Creating decoders for process `\mac_array.$/work/synth/rtl/mac_array.sv:51$proc$69'.
+     1/1: $0\w_reg[0][7:0]
+Creating decoders for process `\mac_array.$/work/synth/rtl/mac_array.sv:51$proc$68'.
+     1/1: $0\w_reg[1][7:0]
+Creating decoders for process `\mac_array.$/work/synth/rtl/mac_array.sv:51$proc$67'.
+     1/1: $0\w_reg[2][7:0]
+Creating decoders for process `\mac_array.$/work/synth/rtl/mac_array.sv:51$proc$66'.
+     1/1: $0\w_reg[3][7:0]
+Creating decoders for process `\mac_array.$/work/synth/rtl/mac_array.sv:51$proc$65'.
+     1/1: $0\w_reg[4][7:0]
+Creating decoders for process `\mac_array.$/work/synth/rtl/mac_array.sv:51$proc$64'.
+     1/1: $0\w_reg[5][7:0]
+Creating decoders for process `\mac_array.$/work/synth/rtl/mac_array.sv:51$proc$63'.
+     1/1: $0\w_reg[6][7:0]
+Creating decoders for process `\mac_array.$/work/synth/rtl/mac_array.sv:51$proc$62'.
+     1/1: $0\w_reg[7][7:0]
+Creating decoders for process `\mac_array.$/work/synth/rtl/mac_array.sv:51$proc$61'.
+     1/1: $0\w_reg[8][7:0]
+Creating decoders for process `\mac_array.$/work/synth/rtl/mac_array.sv:51$proc$60'.
+     1/1: $0\w_reg[9][7:0]
+Creating decoders for process `\mac_array.$/work/synth/rtl/mac_array.sv:51$proc$59'.
+     1/1: $0\w_reg[10][7:0]
+Creating decoders for process `\mac_array.$/work/synth/rtl/mac_array.sv:51$proc$58'.
+     1/1: $0\w_reg[11][7:0]
+Creating decoders for process `\mac_array.$/work/synth/rtl/mac_array.sv:51$proc$57'.
+     1/1: $0\w_reg[12][7:0]
+Creating decoders for process `\mac_array.$/work/synth/rtl/mac_array.sv:51$proc$56'.
+     1/1: $0\w_reg[13][7:0]
+Creating decoders for process `\mac_array.$/work/synth/rtl/mac_array.sv:51$proc$55'.
+     1/1: $0\w_reg[14][7:0]
+Creating decoders for process `\mac_array.$/work/synth/rtl/mac_array.sv:51$proc$54'.
+     1/1: $0\w_reg[15][7:0]
+Creating decoders for process `\mac_array.$/work/synth/rtl/mac_array.sv:80$proc$15'.
+Creating decoders for process `\mac_array.$/work/synth/rtl/mac_array.sv:34$proc$9'.
+
+4.8. Executing PROC_DLATCH pass (convert process syncs to latches).
+No latch inferred for signal `\mac_array.\acc_out' from process `\mac_array.$/work/synth/rtl/mac_array.sv:80$proc$15'.
+No latch inferred for signal `\mac_array.\a_in_grid' from process `\mac_array.$/work/synth/rtl/mac_array.sv:34$proc$9'.
+No latch inferred for signal `\mac_array.\w_in_grid' from process `\mac_array.$/work/synth/rtl/mac_array.sv:34$proc$9'.
+
+4.9. Executing PROC_DFF pass (convert process syncs to FFs).
+Creating register for signal `\mac_array.\w_reg[0]' using process `\mac_array.$/work/synth/rtl/mac_array.sv:51$proc$69'.
+  created $dff cell `$procdff$198' with positive edge clock.
+Creating register for signal `\mac_array.\w_reg[1]' using process `\mac_array.$/work/synth/rtl/mac_array.sv:51$proc$68'.
+  created $dff cell `$procdff$199' with positive edge clock.
+Creating register for signal `\mac_array.\w_reg[2]' using process `\mac_array.$/work/synth/rtl/mac_array.sv:51$proc$67'.
+  created $dff cell `$procdff$200' with positive edge clock.
+Creating register for signal `\mac_array.\w_reg[3]' using process `\mac_array.$/work/synth/rtl/mac_array.sv:51$proc$66'.
+  created $dff cell `$procdff$201' with positive edge clock.
+Creating register for signal `\mac_array.\w_reg[4]' using process `\mac_array.$/work/synth/rtl/mac_array.sv:51$proc$65'.
+  created $dff cell `$procdff$202' with positive edge clock.
+Creating register for signal `\mac_array.\w_reg[5]' using process `\mac_array.$/work/synth/rtl/mac_array.sv:51$proc$64'.
+  created $dff cell `$procdff$203' with positive edge clock.
+Creating register for signal `\mac_array.\w_reg[6]' using process `\mac_array.$/work/synth/rtl/mac_array.sv:51$proc$63'.
+  created $dff cell `$procdff$204' with positive edge clock.
+Creating register for signal `\mac_array.\w_reg[7]' using process `\mac_array.$/work/synth/rtl/mac_array.sv:51$proc$62'.
+  created $dff cell `$procdff$205' with positive edge clock.
+Creating register for signal `\mac_array.\w_reg[8]' using process `\mac_array.$/work/synth/rtl/mac_array.sv:51$proc$61'.
+  created $dff cell `$procdff$206' with positive edge clock.
+Creating register for signal `\mac_array.\w_reg[9]' using process `\mac_array.$/work/synth/rtl/mac_array.sv:51$proc$60'.
+  created $dff cell `$procdff$207' with positive edge clock.
+Creating register for signal `\mac_array.\w_reg[10]' using process `\mac_array.$/work/synth/rtl/mac_array.sv:51$proc$59'.
+  created $dff cell `$procdff$208' with positive edge clock.
+Creating register for signal `\mac_array.\w_reg[11]' using process `\mac_array.$/work/synth/rtl/mac_array.sv:51$proc$58'.
+  created $dff cell `$procdff$209' with positive edge clock.
+Creating register for signal `\mac_array.\w_reg[12]' using process `\mac_array.$/work/synth/rtl/mac_array.sv:51$proc$57'.
+  created $dff cell `$procdff$210' with positive edge clock.
+Creating register for signal `\mac_array.\w_reg[13]' using process `\mac_array.$/work/synth/rtl/mac_array.sv:51$proc$56'.
+  created $dff cell `$procdff$211' with positive edge clock.
+Creating register for signal `\mac_array.\w_reg[14]' using process `\mac_array.$/work/synth/rtl/mac_array.sv:51$proc$55'.
+  created $dff cell `$procdff$212' with positive edge clock.
+Creating register for signal `\mac_array.\w_reg[15]' using process `\mac_array.$/work/synth/rtl/mac_array.sv:51$proc$54'.
+  created $dff cell `$procdff$213' with positive edge clock.
+
+4.10. Executing PROC_MEMWR pass (convert process memory writes to cells).
+
+4.11. Executing PROC_CLEAN pass (remove empty switches from decision trees).
+Found and cleaned up 2 empty switches in `\mac_array.$/work/synth/rtl/mac_array.sv:51$proc$69'.
+Removing empty process `mac_array.$/work/synth/rtl/mac_array.sv:51$proc$69'.
+Found and cleaned up 2 empty switches in `\mac_array.$/work/synth/rtl/mac_array.sv:51$proc$68'.
+Removing empty process `mac_array.$/work/synth/rtl/mac_array.sv:51$proc$68'.
+Found and cleaned up 2 empty switches in `\mac_array.$/work/synth/rtl/mac_array.sv:51$proc$67'.
+Removing empty process `mac_array.$/work/synth/rtl/mac_array.sv:51$proc$67'.
+Found and cleaned up 2 empty switches in `\mac_array.$/work/synth/rtl/mac_array.sv:51$proc$66'.
+Removing empty process `mac_array.$/work/synth/rtl/mac_array.sv:51$proc$66'.
+Found and cleaned up 2 empty switches in `\mac_array.$/work/synth/rtl/mac_array.sv:51$proc$65'.
+Removing empty process `mac_array.$/work/synth/rtl/mac_array.sv:51$proc$65'.
+Found and cleaned up 2 empty switches in `\mac_array.$/work/synth/rtl/mac_array.sv:51$proc$64'.
+Removing empty process `mac_array.$/work/synth/rtl/mac_array.sv:51$proc$64'.
+Found and cleaned up 2 empty switches in `\mac_array.$/work/synth/rtl/mac_array.sv:51$proc$63'.
+Removing empty process `mac_array.$/work/synth/rtl/mac_array.sv:51$proc$63'.
+Found and cleaned up 2 empty switches in `\mac_array.$/work/synth/rtl/mac_array.sv:51$proc$62'.
+Removing empty process `mac_array.$/work/synth/rtl/mac_array.sv:51$proc$62'.
+Found and cleaned up 2 empty switches in `\mac_array.$/work/synth/rtl/mac_array.sv:51$proc$61'.
+Removing empty process `mac_array.$/work/synth/rtl/mac_array.sv:51$proc$61'.
+Found and cleaned up 2 empty switches in `\mac_array.$/work/synth/rtl/mac_array.sv:51$proc$60'.
+Removing empty process `mac_array.$/work/synth/rtl/mac_array.sv:51$proc$60'.
+Found and cleaned up 2 empty switches in `\mac_array.$/work/synth/rtl/mac_array.sv:51$proc$59'.
+Removing empty process `mac_array.$/work/synth/rtl/mac_array.sv:51$proc$59'.
+Found and cleaned up 2 empty switches in `\mac_array.$/work/synth/rtl/mac_array.sv:51$proc$58'.
+Removing empty process `mac_array.$/work/synth/rtl/mac_array.sv:51$proc$58'.
+Found and cleaned up 2 empty switches in `\mac_array.$/work/synth/rtl/mac_array.sv:51$proc$57'.
+Removing empty process `mac_array.$/work/synth/rtl/mac_array.sv:51$proc$57'.
+Found and cleaned up 2 empty switches in `\mac_array.$/work/synth/rtl/mac_array.sv:51$proc$56'.
+Removing empty process `mac_array.$/work/synth/rtl/mac_array.sv:51$proc$56'.
+Found and cleaned up 2 empty switches in `\mac_array.$/work/synth/rtl/mac_array.sv:51$proc$55'.
+Removing empty process `mac_array.$/work/synth/rtl/mac_array.sv:51$proc$55'.
+Found and cleaned up 2 empty switches in `\mac_array.$/work/synth/rtl/mac_array.sv:51$proc$54'.
+Removing empty process `mac_array.$/work/synth/rtl/mac_array.sv:51$proc$54'.
+Removing empty process `mac_array.$/work/synth/rtl/mac_array.sv:80$proc$15'.
+Removing empty process `mac_array.$/work/synth/rtl/mac_array.sv:34$proc$9'.
+Cleaned up 32 empty switches.
+
+4.12. Executing OPT_EXPR pass (perform const folding).
+Optimizing module mac_array.
+
+5. Executing OPT pass (performing simple optimizations).
+
+5.1. Executing OPT_EXPR pass (perform const folding).
+Optimizing module mac_array.
+<suppressed ~4 debug messages>
+
+5.2. Executing OPT_MERGE pass (detect identical cells).
+Finding identical cells in module `\mac_array'.
+Computing hashes of 145 cells of `\mac_array'.
+Finding duplicate cells in `\mac_array'.
+Computing hashes of 113 cells of `\mac_array'.
+Finding duplicate cells in `\mac_array'.
+<suppressed ~96 debug messages>
+Removed a total of 32 cells.
+
+5.3. Executing OPT_MUXTREE pass (detect dead branches in mux trees).
+Running muxtree optimizer on module \mac_array..
+  Creating internal representation of mux trees.
+  Evaluating internal representation of mux trees.
+  Analyzing evaluation results.
+Removed 0 multiplexer ports.
+<suppressed ~48 debug messages>
+
+5.4. Executing OPT_REDUCE pass (consolidate $*mux and $reduce_* inputs).
+  Optimizing cells in module \mac_array.
+Performed a total of 0 changes.
+
+5.5. Executing OPT_MERGE pass (detect identical cells).
+Finding identical cells in module `\mac_array'.
+Computing hashes of 113 cells of `\mac_array'.
+Finding duplicate cells in `\mac_array'.
+Removed a total of 0 cells.
+
+5.6. Executing OPT_DFF pass (perform DFF optimizations).
+Adding SRST signal on $procdff$198 ($dff) from module mac_array (D = $procmux$118_Y, Q = \w_reg[0], rval = 8'00000000).
+Adding EN signal on $auto$ff.cc:337:slice$214 ($sdff) from module mac_array (D = \w_in_grid [127:120], Q = \w_reg[0]).
+Adding SRST signal on $procdff$199 ($dff) from module mac_array (D = $procmux$123_Y, Q = \w_reg[1], rval = 8'00000000).
+Adding EN signal on $auto$ff.cc:337:slice$216 ($sdff) from module mac_array (D = \w_in_grid [119:112], Q = \w_reg[1]).
+Adding SRST signal on $procdff$200 ($dff) from module mac_array (D = $procmux$128_Y, Q = \w_reg[2], rval = 8'00000000).
+Adding EN signal on $auto$ff.cc:337:slice$218 ($sdff) from module mac_array (D = \w_in_grid [111:104], Q = \w_reg[2]).
+Adding SRST signal on $procdff$201 ($dff) from module mac_array (D = $procmux$133_Y, Q = \w_reg[3], rval = 8'00000000).
+Adding EN signal on $auto$ff.cc:337:slice$220 ($sdff) from module mac_array (D = \w_in_grid [103:96], Q = \w_reg[3]).
+Adding SRST signal on $procdff$202 ($dff) from module mac_array (D = $procmux$138_Y, Q = \w_reg[4], rval = 8'00000000).
+Adding EN signal on $auto$ff.cc:337:slice$222 ($sdff) from module mac_array (D = \w_in_grid [95:88], Q = \w_reg[4]).
+Adding SRST signal on $procdff$203 ($dff) from module mac_array (D = $procmux$143_Y, Q = \w_reg[5], rval = 8'00000000).
+Adding EN signal on $auto$ff.cc:337:slice$224 ($sdff) from module mac_array (D = \w_in_grid [87:80], Q = \w_reg[5]).
+Adding SRST signal on $procdff$204 ($dff) from module mac_array (D = $procmux$148_Y, Q = \w_reg[6], rval = 8'00000000).
+Adding EN signal on $auto$ff.cc:337:slice$226 ($sdff) from module mac_array (D = \w_in_grid [79:72], Q = \w_reg[6]).
+Adding SRST signal on $procdff$205 ($dff) from module mac_array (D = $procmux$153_Y, Q = \w_reg[7], rval = 8'00000000).
+Adding EN signal on $auto$ff.cc:337:slice$228 ($sdff) from module mac_array (D = \w_in_grid [71:64], Q = \w_reg[7]).
+Adding SRST signal on $procdff$206 ($dff) from module mac_array (D = $procmux$158_Y, Q = \w_reg[8], rval = 8'00000000).
+Adding EN signal on $auto$ff.cc:337:slice$230 ($sdff) from module mac_array (D = \w_in_grid [63:56], Q = \w_reg[8]).
+Adding SRST signal on $procdff$207 ($dff) from module mac_array (D = $procmux$163_Y, Q = \w_reg[9], rval = 8'00000000).
+Adding EN signal on $auto$ff.cc:337:slice$232 ($sdff) from module mac_array (D = \w_in_grid [55:48], Q = \w_reg[9]).
+Adding SRST signal on $procdff$208 ($dff) from module mac_array (D = $procmux$168_Y, Q = \w_reg[10], rval = 8'00000000).
+Adding EN signal on $auto$ff.cc:337:slice$234 ($sdff) from module mac_array (D = \w_in_grid [47:40], Q = \w_reg[10]).
+Adding SRST signal on $procdff$209 ($dff) from module mac_array (D = $procmux$173_Y, Q = \w_reg[11], rval = 8'00000000).
+Adding EN signal on $auto$ff.cc:337:slice$236 ($sdff) from module mac_array (D = \w_in_grid [39:32], Q = \w_reg[11]).
+Adding SRST signal on $procdff$210 ($dff) from module mac_array (D = $procmux$178_Y, Q = \w_reg[12], rval = 8'00000000).
+Adding EN signal on $auto$ff.cc:337:slice$238 ($sdff) from module mac_array (D = \w_in_grid [31:24], Q = \w_reg[12]).
+Adding SRST signal on $procdff$211 ($dff) from module mac_array (D = $procmux$183_Y, Q = \w_reg[13], rval = 8'00000000).
+Adding EN signal on $auto$ff.cc:337:slice$240 ($sdff) from module mac_array (D = \w_in_grid [23:16], Q = \w_reg[13]).
+Adding SRST signal on $procdff$212 ($dff) from module mac_array (D = $procmux$188_Y, Q = \w_reg[14], rval = 8'00000000).
+Adding EN signal on $auto$ff.cc:337:slice$242 ($sdff) from module mac_array (D = \w_in_grid [15:8], Q = \w_reg[14]).
+Adding SRST signal on $procdff$213 ($dff) from module mac_array (D = $procmux$193_Y, Q = \w_reg[15], rval = 8'00000000).
+Adding EN signal on $auto$ff.cc:337:slice$244 ($sdff) from module mac_array (D = \w_in_grid [7:0], Q = \w_reg[15]).
+
+5.7. Executing OPT_CLEAN pass (remove unused cells and wires).
+Finding unused cells or wires in module \mac_array..
+Removed 32 unused cells and 160 unused wires.
+<suppressed ~37 debug messages>
+
+5.8. Executing OPT_EXPR pass (perform const folding).
+Optimizing module mac_array.
+
+5.9. Rerunning OPT passes. (Maybe there is more to do..)
+
+5.10. Executing OPT_MUXTREE pass (detect dead branches in mux trees).
+Running muxtree optimizer on module \mac_array..
+  Creating internal representation of mux trees.
+  No muxes found in this module.
+Removed 0 multiplexer ports.
+
+5.11. Executing OPT_REDUCE pass (consolidate $*mux and $reduce_* inputs).
+  Optimizing cells in module \mac_array.
+Performed a total of 0 changes.
+
+5.12. Executing OPT_MERGE pass (detect identical cells).
+Finding identical cells in module `\mac_array'.
+Computing hashes of 77 cells of `\mac_array'.
+Finding duplicate cells in `\mac_array'.
+Removed a total of 0 cells.
+
+5.13. Executing OPT_DFF pass (perform DFF optimizations).
+
+5.14. Executing OPT_CLEAN pass (remove unused cells and wires).
+Finding unused cells or wires in module \mac_array..
+
+5.15. Executing OPT_EXPR pass (perform const folding).
+Optimizing module mac_array.
+
+5.16. Finished fast OPT passes. (There is nothing left to do.)
+
+6. Executing FSM pass (extract and optimize FSM).
+
+6.1. Executing FSM_DETECT pass (finding FSMs in design).
+
+6.2. Executing FSM_EXTRACT pass (extracting FSM from design).
+
+6.3. Executing FSM_OPT pass (simple optimizations of FSMs).
+
+6.4. Executing OPT_CLEAN pass (remove unused cells and wires).
+Finding unused cells or wires in module \mac_array..
+
+6.5. Executing FSM_OPT pass (simple optimizations of FSMs).
+
+6.6. Executing FSM_RECODE pass (re-assigning FSM state encoding).
+
+6.7. Executing FSM_INFO pass (dumping all available information on FSM cells).
+
+6.8. Executing FSM_MAP pass (mapping FSMs to basic logic).
+
+7. Executing OPT pass (performing simple optimizations).
+
+7.1. Executing OPT_EXPR pass (perform const folding).
+Optimizing module mac_array.
+
+7.2. Executing OPT_MERGE pass (detect identical cells).
+Finding identical cells in module `\mac_array'.
+Computing hashes of 77 cells of `\mac_array'.
+Finding duplicate cells in `\mac_array'.
+Removed a total of 0 cells.
+
+7.3. Executing OPT_MUXTREE pass (detect dead branches in mux trees).
+Running muxtree optimizer on module \mac_array..
+  Creating internal representation of mux trees.
+  No muxes found in this module.
+Removed 0 multiplexer ports.
+
+7.4. Executing OPT_REDUCE pass (consolidate $*mux and $reduce_* inputs).
+  Optimizing cells in module \mac_array.
+Performed a total of 0 changes.
+
+7.5. Executing OPT_MERGE pass (detect identical cells).
+Finding identical cells in module `\mac_array'.
+Computing hashes of 77 cells of `\mac_array'.
+Finding duplicate cells in `\mac_array'.
+Removed a total of 0 cells.
+
+7.6. Executing OPT_DFF pass (perform DFF optimizations).
+
+7.7. Executing OPT_CLEAN pass (remove unused cells and wires).
+Finding unused cells or wires in module \mac_array..
+
+7.8. Executing OPT_EXPR pass (perform const folding).
+Optimizing module mac_array.
+
+7.9. Finished fast OPT passes. (There is nothing left to do.)
+
+8. Executing TECHMAP pass (map to technology primitives).
+
+8.1. Executing Verilog-2005 frontend: /foss/tools/yosys/bin/../share/yosys/techmap.v
+Parsing Verilog input from `/foss/tools/yosys/bin/../share/yosys/techmap.v' to AST representation.
+Generating RTLIL representation for module `\_90_simplemap_bool_ops'.
+Generating RTLIL representation for module `\_90_simplemap_reduce_ops'.
+Generating RTLIL representation for module `\_90_simplemap_logic_ops'.
+Generating RTLIL representation for module `\_90_simplemap_compare_ops'.
+Generating RTLIL representation for module `\_90_simplemap_various'.
+Generating RTLIL representation for module `\_90_simplemap_registers'.
+Generating RTLIL representation for module `\_90_shift_ops_shr_shl_sshl_sshr'.
+Generating RTLIL representation for module `\_90_shift_shiftx'.
+Generating RTLIL representation for module `\_90_fa'.
+Generating RTLIL representation for module `\_90_lcu_brent_kung'.
+Generating RTLIL representation for module `\_90_alu'.
+Generating RTLIL representation for module `\_90_macc'.
+Generating RTLIL representation for module `\_90_alumacc'.
+Generating RTLIL representation for module `$__div_mod_u'.
+Generating RTLIL representation for module `$__div_mod_trunc'.
+Generating RTLIL representation for module `\_90_div'.
+Generating RTLIL representation for module `\_90_mod'.
+Generating RTLIL representation for module `$__div_mod_floor'.
+Generating RTLIL representation for module `\_90_divfloor'.
+Generating RTLIL representation for module `\_90_modfloor'.
+Generating RTLIL representation for module `\_90_pow'.
+Generating RTLIL representation for module `\_90_demux'.
+Generating RTLIL representation for module `\_90_lut'.
+Generating RTLIL representation for module `$connect'.
+Generating RTLIL representation for module `$input_port'.
+Successfully finished Verilog frontend.
+
+8.2. Continuing TECHMAP pass.
+Running "alumacc" on wrapper $extern:wrap:$add:Y_WIDTH=32:B_WIDTH=32:A_WIDTH=32:B_SIGNED=0:A_SIGNED=0:394426c56d1a028ba8fdd5469b163e04011def47.
+Using template $extern:wrap:$add:Y_WIDTH=32:B_WIDTH=32:A_WIDTH=32:B_SIGNED=0:A_SIGNED=0:394426c56d1a028ba8fdd5469b163e04011def47 for cells of type $extern:wrap:$add:Y_WIDTH=32:B_WIDTH=32:A_WIDTH=32:B_SIGNED=0:A_SIGNED=0:394426c56d1a028ba8fdd5469b163e04011def47.
+Using extmapper simplemap for cells of type $reduce_or.
+Using extmapper simplemap for cells of type $sdffe.
+Using template $paramod$fbc7873bff55778c0b3173955b7e4bce1d9d6834\_90_alu for cells of type $alu.
+Using extmapper simplemap for cells of type $xor.
+Using extmapper simplemap for cells of type $not.
+Using template $paramod\_90_fa\WIDTH=32'00000000000000000000000000100000 for cells of type $fa.
+Using template $paramod\_90_lcu_brent_kung\WIDTH=32'00000000000000000000000000100000 for cells of type $lcu.
+Using extmapper simplemap for cells of type $pos.
+Using extmapper simplemap for cells of type $mux.
+Using extmapper simplemap for cells of type $or.
+Using extmapper simplemap for cells of type $and.
+No more expansions possible.
+<suppressed ~2121 debug messages>
+
+9. Executing OPT pass (performing simple optimizations).
+
+9.1. Executing OPT_EXPR pass (perform const folding).
+Optimizing module mac_array.
+<suppressed ~1584 debug messages>
+
+9.2. Executing OPT_MERGE pass (detect identical cells).
+Finding identical cells in module `\mac_array'.
+Computing hashes of 3395 cells of `\mac_array'.
+Finding duplicate cells in `\mac_array'.
+Removed a total of 0 cells.
+
+9.3. Executing OPT_MUXTREE pass (detect dead branches in mux trees).
+Running muxtree optimizer on module \mac_array..
+  Creating internal representation of mux trees.
+  No muxes found in this module.
+Removed 0 multiplexer ports.
+
+9.4. Executing OPT_REDUCE pass (consolidate $*mux and $reduce_* inputs).
+  Optimizing cells in module \mac_array.
+Performed a total of 0 changes.
+
+9.5. Executing OPT_MERGE pass (detect identical cells).
+Finding identical cells in module `\mac_array'.
+Computing hashes of 3395 cells of `\mac_array'.
+Finding duplicate cells in `\mac_array'.
+Removed a total of 0 cells.
+
+9.6. Executing OPT_DFF pass (perform DFF optimizations).
+
+9.7. Executing OPT_CLEAN pass (remove unused cells and wires).
+Finding unused cells or wires in module \mac_array..
+Removed 564 unused cells and 661 unused wires.
+<suppressed ~565 debug messages>
+
+9.8. Executing OPT_EXPR pass (perform const folding).
+Optimizing module mac_array.
+
+9.9. Rerunning OPT passes. (Maybe there is more to do..)
+
+9.10. Executing OPT_MUXTREE pass (detect dead branches in mux trees).
+Running muxtree optimizer on module \mac_array..
+  Creating internal representation of mux trees.
+  No muxes found in this module.
+Removed 0 multiplexer ports.
+
+9.11. Executing OPT_REDUCE pass (consolidate $*mux and $reduce_* inputs).
+  Optimizing cells in module \mac_array.
+Performed a total of 0 changes.
+
+9.12. Executing OPT_MERGE pass (detect identical cells).
+Finding identical cells in module `\mac_array'.
+Computing hashes of 2831 cells of `\mac_array'.
+Finding duplicate cells in `\mac_array'.
+Removed a total of 0 cells.
+
+9.13. Executing OPT_DFF pass (perform DFF optimizations).
+
+9.14. Executing OPT_CLEAN pass (remove unused cells and wires).
+Finding unused cells or wires in module \mac_array..
+
+9.15. Executing OPT_EXPR pass (perform const folding).
+Optimizing module mac_array.
+
+9.16. Finished fast OPT passes. (There is nothing left to do.)
+
+10. Executing ABC pass (technology mapping using ABC).
+
+10.1. Summary of detected clock domains:
+  2831 cells in clk=\clk, en=\w_load, arst={ }, srst=\reset
+
+10.2. Extracting gate netlist of module `\mac_array' to `<abc-temp-dir>/input.blif'..
+Found matching posedge clock domain: \clk, enabled by \w_load, synchronously reset by \reset
+
+10.2.1. Executed ABC.
+Extracted 2655 gates and 3183 wires to a netlist network with 528 inputs and 129 outputs.
+Running ABC script: <abc-temp-dir>/abc.script
+ABC: UC Berkeley, ABC 1.01 (compiled Dec 12 2026 17:16:32)
+ABC: abc 01> empty
+ABC: abc 01> source <abc-temp-dir>/abc.script
+ABC: + read_blif <abc-temp-dir>/input.blif 
+ABC: + read_scl /tmp/yosys-liberty-scl-cache-1000/yosys_merged_f95debda.scl 
+ABC: Warning: Detected 9 multi-output cells (for example, "sky130_fd_sc_hd__fa_1").
+ABC: + strash 
+ABC: + &get -n 
+ABC: + &fraig -x 
+ABC: + &put 
+ABC: + scorr 
+ABC: Warning: The network is combinational (run "fraig" or "fraig_sweep").
+ABC: + dc2 
+ABC: + dretime 
+ABC: + strash 
+ABC: + &get -n 
+ABC: + &dch -f 
+ABC: + &nf 
+ABC: + &put 
+ABC: + write_blif <abc-temp-dir>/output.blif 
+ABC: 
+ABC: YOSYS_ABC_DONE 
+ABC: abc 07> echo YOSYS_ABC_END
+
+10.2.2. Re-integrating ABC results.
+ABC RESULTS:   sky130_fd_sc_hd__a211oi_1 cells:        9
+ABC RESULTS:   sky130_fd_sc_hd__a21o_1 cells:        4
+ABC RESULTS:   sky130_fd_sc_hd__a21oi_1 cells:       33
+ABC RESULTS:   sky130_fd_sc_hd__a311o_1 cells:        4
+ABC RESULTS:   sky130_fd_sc_hd__a31oi_1 cells:        2
+ABC RESULTS:   sky130_fd_sc_hd__and2_0 cells:       43
+ABC RESULTS:   sky130_fd_sc_hd__clkinv_1 cells:       90
+ABC RESULTS:   sky130_fd_sc_hd__lpflow_inputiso1p_1 cells:       12
+ABC RESULTS:   sky130_fd_sc_hd__lpflow_isobufsrc_1 cells:       28
+ABC RESULTS:   sky130_fd_sc_hd__maj3_1 cells:      256
+ABC RESULTS:   sky130_fd_sc_hd__nand2_1 cells:       70
+ABC RESULTS:   sky130_fd_sc_hd__nand2b_1 cells:       17
+ABC RESULTS:   sky130_fd_sc_hd__nand4_1 cells:        1
+ABC RESULTS:   sky130_fd_sc_hd__nor2_1 cells:       80
+ABC RESULTS:   sky130_fd_sc_hd__nor2b_1 cells:        2
+ABC RESULTS:   sky130_fd_sc_hd__nor3_1 cells:        8
+ABC RESULTS:   sky130_fd_sc_hd__nor4_1 cells:        2
+ABC RESULTS:   sky130_fd_sc_hd__o211ai_1 cells:        2
+ABC RESULTS:   sky130_fd_sc_hd__o21a_1 cells:        8
+ABC RESULTS:   sky130_fd_sc_hd__o21ai_0 cells:       43
+ABC RESULTS:   sky130_fd_sc_hd__o311ai_0 cells:        4
+ABC RESULTS:   sky130_fd_sc_hd__o31ai_1 cells:        8
+ABC RESULTS:   sky130_fd_sc_hd__or3_1 cells:        4
+ABC RESULTS:   sky130_fd_sc_hd__or4_1 cells:        1
+ABC RESULTS:   sky130_fd_sc_hd__xnor2_1 cells:      502
+ABC RESULTS:   sky130_fd_sc_hd__xnor3_1 cells:       32
+ABC RESULTS:   sky130_fd_sc_hd__xor2_1 cells:      102
+ABC RESULTS:   sky130_fd_sc_hd__xor3_1 cells:       11
+ABC RESULTS:        internal signals:     2526
+ABC RESULTS:           input signals:      528
+ABC RESULTS:          output signals:      129
+Removing temp directory.
+Removing global temp directory.
+
+11. Executing OPT_CLEAN pass (remove unused cells and wires).
+Finding unused cells or wires in module \mac_array..
+Removed 0 unused cells and 1856 unused wires.
+<suppressed ~1 debug messages>
+
+12. Printing statistics.
+
+=== mac_array ===
+
+        +----------Local Count, excluding submodules.
+        |        +-Local Area, excluding submodules.
+        |        | 
+     1293        - wires
+     2359        - wire bits
+       28        - public wires
+      598        - public wire bits
+        9        - ports
+      294        - port bits
+        2        - memories
+      528        - memory bits
+     1554 1.12E+04 cells
+      128        -   $_SDFFE_PP0P_
+       32        -   $memrd
+       16        -   mac_pe
+        9   67.565   sky130_fd_sc_hd__a211oi_1
+        4   30.029   sky130_fd_sc_hd__a21o_1
+       33  165.158   sky130_fd_sc_hd__a21oi_1
+        4   40.038   sky130_fd_sc_hd__a311o_1
+        2   12.512   sky130_fd_sc_hd__a31oi_1
+       43  269.008   sky130_fd_sc_hd__and2_0
+       90  337.824   sky130_fd_sc_hd__clkinv_1
+       12   75.072   sky130_fd_sc_hd__lpflow_inputiso1p_1
+       28  175.168   sky130_fd_sc_hd__lpflow_isobufsrc_1
+      256 2.56E+03   sky130_fd_sc_hd__maj3_1
+       70  262.752   sky130_fd_sc_hd__nand2_1
+       17  106.352   sky130_fd_sc_hd__nand2b_1
+        1    6.256   sky130_fd_sc_hd__nand4_1
+       80  300.288   sky130_fd_sc_hd__nor2_1
+        2   12.512   sky130_fd_sc_hd__nor2b_1
+        8   40.038   sky130_fd_sc_hd__nor3_1
+        2   12.512   sky130_fd_sc_hd__nor4_1
+        2   15.014   sky130_fd_sc_hd__o211ai_1
+        8   60.058   sky130_fd_sc_hd__o21a_1
+       43  215.206   sky130_fd_sc_hd__o21ai_0
+        4   35.034   sky130_fd_sc_hd__o311ai_0
+        8   60.058   sky130_fd_sc_hd__o31ai_1
+        4   25.024   sky130_fd_sc_hd__or3_1
+        1    7.507   sky130_fd_sc_hd__or4_1
+      502  4.4E+03   sky130_fd_sc_hd__xnor2_1
+       32  720.691   sky130_fd_sc_hd__xnor3_1
+      102  893.357   sky130_fd_sc_hd__xor2_1
+       11  261.501   sky130_fd_sc_hd__xor3_1
+
+   Area for cell type $_SDFFE_PP0P_ is unknown!
+   Area for cell type $memrd is unknown!
+   Area for cell type \mac_pe is unknown!
+
+   Chip area for module '\mac_array': 11165.708800
+     of which used for sequential elements: 0.000000 (0.00%)
+
+Warnings: 1 unique messages, 1 total
+End of script. Logfile hash: 75565c9531, time: 0.77s, user: 0.28s, system: 0.11s, MEM: 46.83 MB peak
+Yosys 0.71 (git sha1 b4c586fd3, Release, GNU /usr/bin/c++ 13.3.0)
+Time spent: 57% 1x abc (0 sec), 9% 8x opt_clean (0 sec), ...
