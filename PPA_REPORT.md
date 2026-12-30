@@ -32,7 +32,7 @@ Attempt 3 (POST-ROUTE (PARASITICS INCLUDED), reduced-depth scratchpad 64x32 (out
 | mac_array | 11165.7088 | Real abc-mapped Sky130 HD typical cell area |
 | post_process | 2846.48 | Real abc-mapped Sky130 HD typical cell area |
 | scratchpad (SPAD_DEPTH=1024 default, control logic only) | 1197.3984 | Memory cells ($memrd/$memwr_v2) not area-mapped |
-| top_accelerator compute-only (scratchpad blackboxed) | 256877.616 | LibreLane P2 synthesis area |
+| top_accelerator compute-only (scratchpad blackboxed) | UNMEASURED at P1 (abc -liberty fails on top_accelerator memory cells $memrd/$memwr_v2); value 256,877.616 from LibreLane P2 synthesis is used | LibreLane P2 synthesis area |
 
 ### Not measured (remain UNMEASURED)
 - **fmax**: UNMEASURED — timing does not close at ss corners across all 3 attempts; at nom_tt, derived fmax >= 69.3 MHz (15ns period, WNS +0.575ns, attempt 3)
