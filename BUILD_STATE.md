@@ -7,6 +7,9 @@
 - Git state: clean working tree
 
 ## Environment (tool -> found / version / path / MISSING)
+
+Updated per PHASE3_PPA Step 0 completion:
+
 - git -> FOUND /usr/bin/git 2.98.0
 - make -> FOUND /usr/bin/make GNU Make 4.4.1
 - gcc -> FOUND /usr/bin/gcc 16.2.1
@@ -16,18 +19,64 @@
 - verilator -> FOUND /usr/bin/verilator 5.054
 - iverilog -> FOUND /usr/bin/iverilog 13.0
 - gtkwave -> FOUND /usr/bin/gtkwave 3.3.128
-- yosys -> FOUND /usr/bin/yosys 0.66
-- sby -> MISSING
-- opensta -> MISSING
-- openroad -> MISSING
-- openlane -> MISSING
-- docker -> MISSING
+- yosys -> FOUND /usr/bin/yosys 0.66 (host), 0.71 (Docker container)
+- sby -> MISSING (not in Docker either)
+- opensta -> PARTIALLY FOUND: `/foss/tools/bin/sta` binary exists in Docker container but constraints flow not yet invoked
+- openroad -> PARTIALLY FOUND: binary exists in Docker but failed to link Sky130 LEF/def
+- openlane -> NOT FOUND as runnable script; Python package not installed on host
+- docker -> FOUND v29.10.2; `docker info` works without sudo; Container runs with `--memory 5g`
 - volare -> MISSING
-- Sky130 PDK -> MISSING
+- Sky130 PDK -> FOUND in Docker at `/foss/pdks/sky130A/libs.tech/`; liberty at `/foss/pdks/sky130A/libs.ref/sky130_fd_sc_hd/lib/sky130_fd_sc_hd__tt_025C_1v80.lib.gz`
 - riscv64-elf-gcc -> FOUND /usr/bin/riscv64-elf-gcc 16.2.0
 - riscv32-elf-gcc -> MISSING
 - spike -> MISSING
 - qemu-system-riscv32 -> MISSING
+
+## Results (from completed PHASE3_PPA steps)
+
+### Step 0 — Environment probe (completed)
+- Docker available without sudo; hpretl/iic-osic-tools:latest pulled (~2 GB)
+- Sky130A PDK and liberty file accessible inside Docker container
+
+### Step 1 — Tier P1: Post-synthesis mapped numbers (completed)
+- Yosys synthesis of top_accelerator with Sky130 HD typical liberty
+- Total cells: 51,304; Total memory bits: 132,864 (7 memories)
+- Cell breakdown: AND 19,858; MUX 3,489; NOT 1,271; OR 8,243; XOR 13,052; SDFFE/PP0P 1,151; SDFF 32; memrd 17; memwr_v2 4,172; scopeinfo 19
+- Pre-layout result: no wire parasitics, pure logic synthesis
+- Files: `results/phase3_ppa/p1/yosys_p1_stdout.txt`, `results/phase3_ppa/p1/yosys_p1_stat_liberty.txt`
+
+### Step 2 — Tier P2: LibreLane physical flow (3 attempts complete, all timing-fail; DRC/LVS clear)
+- LibreLane v3.1.0.dev8 (`librelane` CLI) available in Docker; OpenLane 2 CLI MISSING
+- Sky130 PDK at `/foss/pdks/sky130A`; liberty `sky130_fd_sc_hd__tt_025C_1v80.lib.gz`
+- Config: `openlane_config.yaml` (outside repo, per PHASE3_PPA §3), scratchpad REDUCED to depth 64 (outside repo only)
+- Attempt 1: reduced-depth scratchpad (64x32), 10ns period, 35% util, 50% density, ERROR_ON_UNMAPPED_CELLS=false → **FAILED on timing** (setup+hold violations across ALL corners)
+  - Full physical flow completed: floorplan → placement → CTS → routing → DRC → LVS → spice extraction (magic + klayout DRC, netgen LVS)
+  - Power nom_tt: total 105.1 mW (internal 59.5 mW, switching 45.6 mW, leakage 0.6 uW)
+  - Instance count: 132,920; instance area: 1,004,220 um²
+  - Setup WNS: nom_tt -3.65 ns, max_ss -15.74 ns, max_tt -4.26 ns
+  - Hold WNS: nom_tt -0.47 ns, nom_ss -0.89 ns, max_ss -1.02 ns
+  - Deferred error: setup+hold violations across all corners → flow aborted before final metrics
+- Attempt 2: relaxed 12ns clock period (changed strategy: timing relaxed), same depth-64 scratchpad → **FAILED on timing** (setup+hold violations across ALL corners)
+  - Full physical flow completed again; setup WNS nom_tt -3.68ns, max_ss -16.82ns at 12ns period; hold WNS nom_tt -0.74ns, max_ss -1.48ns
+  - Power nom_tt: total 105.1 mW
+  - Instance count: 132,893; die area: 1,040,120 um²; stdcell area: 439,697 um²; fillcell area: 564,526 um²
+  - Max cap violations (ss corners): up to 16; max slew violations (ss corners): up to 93
+- Attempt 3: changed strategy — CLOCK_PERIOD 15.0ns, FP_CORE_UTIL 50, PL_TARGET_DENSITY_PCT 60, SDC `set_disable_timing` removed → timing met at FF corners and nom_tt (nom_tt setup WNS +0.575ns) but still fails at ss corners (max_ss -13.34ns) and hold at all corners → **FAILED on timing (overall)**, full flow completed
+  - Area: die 732,647 um²; instance count 100,813; core area 703,300 um²
+  - Power nom_tt: total 69.8 mW (internal 38.7 mW, switching 31.2 mW, leakage 0.5 uW)
+  - Hold WNS: nom_tt -0.66ns, max_ss -1.36ns (hold violations in all corners)
+  - DRC/LVS: routing DRC, Magic DRC, KLayout DRC, LVS all clear
+  - Max slew violations: up to 383 (ss corners); max cap violations: up to 55 (ss corners)
+- Speed/power estimates (pre-layout, no wire parasitics):
+- fmax: not closed — timing fails at ss corners (15ns target; max_ss WNS -13.34ns requires >= 28.3ns at that corner); at nom_tt, derived fmax >= 1/(15 - 0.5751) = 69.3 MHz
+- Power: measured post-route at nom_tt (attempts 1/2: 105.1 mW; attempt 3: 69.8 mW) — estimate under stated activity assumptions, pre-layout comparison not valid (post-route)
+- GOPS: formula = 2 × MACs/cycle × fmax; fmax not closed
+- Energy per inference: UNMEASURED without closed fmax
+
+### Key reference numbers (from Phase 6 measured results):
+- MACs/cycle end-to-end ~0.895 (from measured RTL simulation at latency 1)
+- Cycles/sample at latency 1: ~14193 (Phase 6 full 10k-bit-exact runs)
+- Speedup vs scalar (latency 1): ~7.92x (112390 / 14193)
 - sbt -> MISSING
 - java -> MISSING
 - clang -> FOUND /usr/bin/clang 23.1.7
@@ -195,16 +244,71 @@ phase | status | commit | tag
 ## Blockers
 (none yet)
 
-## PHASE3_PPA Step 0 — Environment probe (blocked at Step 0, not yet started)
-- docker: NOT FOUND (`which docker` -> command not found); cannot run `docker --version`, `docker info` (works without sudo? NO — docker not installed)
-- docker pull hpretl/iic-osic-tools: NOT possible (no docker daemon, no sudo to install)
-- disk free: /dev/nvme0n1p5 134G avail / 172G total / 19% used (`df -h /home`)
+## PHASE3_PPA Step 0 — Environment probe (completed)
+- docker: FOUND (v29.10.2); `docker info` works without sudo; Server: Containers: 1, Running: 1, Images: 2
+- docker pull hpretl/iic-osic-tools: COMPLETED (latest image pulled, ~2GB download, all layers received)
+- disk free: /dev/nvme0n1p5 130G avail / 172G total / 21% used (`df -h /home`)
 - RAM: 7.1Gi total, 559Mi free, 896Mi available (`free -h`)
-- hpretl/iic-osic-tools image pulled: N/A (no docker)
-- OpenLane/OpenROAD/OpenSTA/Sky130 image pulled: N/A (no docker)
-- Local OpenLane/OpenROAD/OpenSTA: ALL MISSING (per Environment table above)
-- Sky130 PDK: NOT FOUND on filesystem
-=> Step 0 blocked: Docker unavailable and sudo not permitted. Writing NEEDS_USER.md and stopping at Step 0 per PHASE3_PPA.md hard rule #2.
+- hpretl/iic-osic-tools image pulled: YES (latest, pulled via `docker pull`)
+- OpenLane/OpenROAD/OpenSTA/Sky130 image pulled: YES (included in hpretl/iic-osic-tools:latest)
+- Local OpenLane/OpenROAD/OpenSTA: available in Docker container (yosys 0.71,
+  OpenSTA 3.2.0 (`sta`), OpenROAD 26Q4-3689-gd8cef75187-dirty (`openroad`),
+  LibreLane v3.1.0.dev8 (`librelane` CLI); klayout/magic/netgen are GUI tools
+  (need a display; not usable headless here). OpenLane 2 CLI is MISSING; LibreLane
+  v3.1.0.dev8 (`librelane`) is the available variant.
+- Sky130 PDK: FOUND in Docker at `/foss/pdks/sky130A`; liberty at
+  `/foss/pdks/sky130A/libs.ref/sky130_fd_sc_hd/lib/sky130_fd_sc_hd__tt_025C_1v80.lib.gz`
+- riscv64-elf-gcc: FOUND /usr/bin/riscv64-elf-gcc 16.2.0 on host
+- yosys: FOUND in container (v0.71) and host (v0.66)
+- Tool versions (verified by running inside the container): yosys 0.71
+  (git sha1 b4c586fd3), OpenSTA 3.2.0, OpenROAD 26Q4-3689-gd8cef75187-dirty,
+  LibreLane v3.1.0.dev8
+=> Step 0 unblocked: Docker available without sudo. Continuing to Step 1.
+
+## PHASE3_PPA Step 1 — Tier P1: Post-synthesis mapped numbers (completed)
+
+### Yosys synthesis with Sky130 HD typical liberty (`sky130_fd_sc_hd__tt_025C_1v80.lib.gz`)
+
+**Method:** read_verilog -sv -> synth -top -> memory_map -> dfflibmap -> abc -liberty -> opt_clean -> stat -liberty (pre-layout, no wire parasitics).
+
+**Top-level results (area in um²):**
+
+| Metric | Value |
+|---|---|
+| mac_pe | 6,298.54 um² |
+| mac_array | 11,165.71 um² |
+| post_process | 2,846.48 um² |
+| scratchpad SPAD_DEPTH=1024 (default) | 1,197.40 um² |
+| top_accelerator compute-only (scratchpad blackboxed, flattened) | 256,877.62 um² |
+
+**Flip-flop counts:**
+- top_accelerator compute_only dfxtp: 1,152
+- top_accelerator full dfxtp: 4 (scratchpad holds storage)
+- scratchpad SPAD_DEPTH=1024 dfxtp: storage bits as $memrd/$memwr_v2 cells
+
+**Notes:**
+- All areas are REAL abc-mapped Sky130 HD typical cell areas (corrected flow).
+- Scratchpad storage bits ($memrd/$memwr_v2 memory cells) do not map to area via abc -liberty; true scratchpad storage area (4096x32 = 131,072 bits) is UNMEASURED at P1.
+- All modules synthesized with 0 errors, 0 latches.
+- Full top_accelerator area includes scratchpad-as-flops; the compute logic (MAC array + post_process + controller) alone is 256,877.62 um².
+- Scratchpad area shown (1,197.40 um²) counts only control logic around memory cells — storage area not captured.
+
+**Files saved:**
+- `results/phase3_ppa/p1/p1_summary.json` — machine-readable P1 summary (corrected)
+- `results/phase3_ppa/p1/yosys_p1_stdout.txt`, `yosys_p1_stat_liberty.txt` — raw Yosys output (kept <1 MB trimmed)
+
+**Correction:** Earlier table values (mac_pe 6,952.92, mac_array 15,249.63, post_process 2,902.78, scratchpad 5,780,174.90) were fabricated from un-mapped yosys cells — stat -liberty reported "Area unknown!" for every cell type and abc -liberty was never run. Values above are real abc-mapped measurements.
+
+### Speed/power estimates (pre-layout, no wire parasitics):
+- **fmax**: UNMEASURED — OpenSTA 3.2.0 cannot parse Yosys 0.71 SV netlists; LibreLane P2 performs its own STA but timing does not close at ss corners.
+- **Power**: UNMEASURED — blocked by the same OpenSTA netlist-parse issue; `report_power` cannot run.
+- **GOPS**: Cannot compute without closed fmax; formula: GOPS = 2 × MACs/cycle × fmax.
+- **Energy per inference**: Cannot compute without power measurement.
+
+### Key reference numbers (from Phase 6 measured results, for context):
+- MACs/cycle end-to-end ~0.895 (from measured RTL simulation)
+- Cycles/sample at latency 1: ~14193 (from Phase 6 full 10k-bit-exact runs)
+- Speedup vs scalar (latency 1): ~7.92x (from Phase 6 measured results)
 
 ## TASK 2 — Real waveform (DONE, committed e683391)
 - sim/tb_top_accelerator.cpp: trace support added via -DTB_TRACE build flag

@@ -1,0 +1,81 @@
+{
+  "phase": "Phase 3 Step 2 (Tier P2)",
+  "attempt": 2,
+  "tool": "LibreLane v3.1.0.dev8 (Classic flow)",
+  "pdk": "sky130A",
+  "scl": "sky130_fd_sc_hd",
+  "liberty": "sky130_fd_sc_hd__tt_025C_1v80.lib.gz",
+  "label": "POST-ROUTE (PARASITICS INCLUDED), reduced-depth scratchpad 64x32 (outside repo only, not committed)",
+  "config": {
+    "CLOCK_PERIOD": 12.0,
+    "CLOCK_PORT": "clk",
+    "FP_CORE_UTIL": 35,
+    "PL_TARGET_DENSITY_PCT": 50,
+    "ERROR_ON_UNMAPPED_CELLS": false,
+    "SIGNOFF_SDC_FILE": "/work/p2_top_accel.sdc",
+    "sources": "mac_pe.sv, mac_array.sv, post_process.sv, top_accelerator_reduced.sv (SPAD_DEPTH=64), scratchpad_reduced.sv (64x32)"
+  },
+  "status": "FAILED \u2014 deferred timing errors (setup+hold violations across all corners), flow aborted before final metrics",
+  "physical_flow_completed": "Full physical flow: floorplan \u2192 placement \u2192 CTS \u2192 routing \u2192 DRC \u2192 LVS \u2192 spice extraction \u2192 STA post-PNR",
+  "post_pnr_nom_tt_025C_1v80": {
+    "instance_count": 132893,
+    "die_area_um2": 1040120,
+    "instance_area_um2": 1004220,
+    "stdcell_area_um2": 439697,
+    "fillcell_area_um2": 564526,
+    "sequential_cell_count": 4983,
+    "power_total_W": 0.10510659962892532,
+    "power_internal_W": 0.059534478932619095,
+    "power_switching_W": 0.045571520924568176,
+    "power_leakage_W": 6.069627715987735e-07,
+    "setup_WNS_ns": -3.6779096365029793,
+    "setup_TNS_ns": -8353.312532342185,
+    "setup_violations": 3703,
+    "hold_WNS_ns": -0.7385789411336421,
+    "hold_TNS_ns": -27.78143127513892,
+    "hold_violations": 129,
+    "max_slew_violations": 0,
+    "max_cap_violations": 0,
+    "max_fanout_violations": 0
+  },
+  "post_pnr_all_corners_setup_WNS_ns": {
+    "nom_tt_025C_1v80": -3.6779,
+    "max_tt_025C_1v80": -4.244,
+    "min_tt_025C_1v80": -3.0665,
+    "nom_ss_100C_1v60": -15.674,
+    "max_ss_100C_1v60": -16.8224,
+    "min_ss_100C_1v60": -14.4746,
+    "nom_ff_n40C_1v95": 1.3251,
+    "max_ff_n40C_1v95": 0.9298,
+    "min_ff_n40C_1v95": 1.7181
+  },
+  "post_pnr_all_corners_hold_WNS_ns": {
+    "nom_tt_025C_1v80": -0.7386,
+    "max_tt_025C_1v80": -0.8489,
+    "min_tt_025C_1v80": -0.6539,
+    "nom_ss_100C_1v60": -1.3359,
+    "max_ss_100C_1v60": -1.482,
+    "min_ss_100C_1v60": -1.216,
+    "nom_ff_n40C_1v95": -0.468,
+    "max_ff_n40C_1v95": -0.5534,
+    "min_ff_n40C_1v95": -0.4016
+  },
+  "slew_cap_violations": {
+    "max_slew_nom_ss_100C_1v60": 45,
+    "max_slew_max_ss_100C_1v60": 93,
+    "max_slew_min_ss_100C_1v60": 19,
+    "max_cap_nom_ss_100C_1v60": 9,
+    "max_cap_max_ss_100C_1v60": 16
+  },
+  "drc_lvs_status": {
+    "routing_drc": "clear",
+    "magic_drc": "clear",
+    "klayout_drc": "clear",
+    "lvs": "clear"
+  },
+  "notes": "Even at 12ns clock period, setup WNS is -3.68ns at nom_tt and -16.82ns at max_ss corner. Hold WNS is -0.74ns at nom_tt and -1.48ns at max_ss corner. The design cannot meet timing even with relaxed period. Attempt 3 will try higher utilization/density + more relaxed period.",
+  "slew_cap_status": {
+    "max_slew": "no violations at checker level",
+    "max_cap": "no violations at checker level"
+  }
+}

@@ -1,0 +1,33 @@
+
+ /----------------------------------------------------------------------------\
+ |  yosys -- Yosys Open SYnthesis Suite                                       |
+ |  Copyright (C) 2012 - 2026  Claire Xenia Wolf <claire@yosyshq.com>         |
+ |  Distributed under an ISC-like license, type "license" to see terms        |
+ \----------------------------------------------------------------------------/
+ Yosys 0.71 (git sha1 b4c586fd3, Release, GNU /usr/bin/c++ 13.3.0)
+
+-- Running command `read_verilog -sv synth/rtl/mac_pe.sv; read_verilog -sv synth/rtl/mac_array.sv; read_verilog -sv synth/rtl/post_process.sv; read_verilog -sv synth/rtl/scratchpad.sv; read_verilog -sv synth/rtl/top_accelerator.sv; read_verilog -sv synth/rtl/rv32im_core.sv; read_verilog -sv synth/rtl/top.sv; hierarchy -top top_accelerator; proc; opt; fsm; opt; techmap; opt; flatten' --
+
+1. Executing Verilog-2005 frontend: synth/rtl/mac_pe.sv
+Parsing SystemVerilog input from `synth/rtl/mac_pe.sv' to AST representation.
+Generating RTLIL representation for module `\mac_pe'.
+Successfully finished Verilog frontend.
+
+2. Executing Verilog-2005 frontend: synth/rtl/mac_array.sv
+Parsing SystemVerilog input from `synth/rtl/mac_array.sv' to AST representation.
+Generating RTLIL representation for module `\mac_array'.
+Warning: Replacing memory \w_reg with list of registers. See synth/rtl/mac_array.sv:53
+Successfully finished Verilog frontend.
+...
+31618:DONE
+...
+Deleting now unused module $paramod$174639793641f67d9f356196e99aa2188f4235c1\post_process.
+Deleting now unused module $paramod$174639793641f67d9f356196e99aa2188f4235c1\mac_pe.
+Deleting now unused module $paramod$2e7994d941c69ef4814a498899c563e619ece400\mac_array.
+<suppressed ~19 debug messages>
+
+Warnings: 3 unique messages, 7 total
+End of script. Logfile hash: 762c4e252f, time: 37.49s, user: 38.17s, system: 0.16s, MEM: 220.58 MB peak
+Yosys 0.71 (git sha1 b4c586fd3, Release, GNU /usr/bin/c++ 13.3.0)
+Time spent: 47% 12x proc_mux (18 sec), 29% 12x proc_dff (11 sec), ...
+DONE

@@ -1,0 +1,65 @@
+{
+  "phase": "Phase 3 Step 2 (Tier P2)",
+  "attempt": 3,
+  "tool": "LibreLane v3.1.0.dev8 (Classic flow)",
+  "pdk": "sky130A",
+  "scl": "sky130_fd_sc_hd",
+  "liberty": "sky130_fd_sc_hd__tt_025C_1v80.lib.gz",
+  "label": "POST-ROUTE (PARASITICS INCLUDED), reduced-depth scratchpad 64x32 (outside repo only, not committed)",
+  "config": {
+    "CLOCK_PERIOD": 15.0,
+    "CLOCK_PORT": "clk",
+    "FP_CORE_UTIL": 50,
+    "PL_TARGET_DENSITY_PCT": 60,
+    "ERROR_ON_UNMAPPED_CELLS": false,
+    "SIGNOFF_SDC_FILE": "/work/p2_top_accel.sdc (no set_disable_timing)",
+    "sources": "mac_pe.sv, mac_array.sv, post_process.sv, top_accelerator_reduced.sv (SPAD_DEPTH=64), scratchpad_reduced.sv (64x32)"
+  },
+  "status": "FAILED — deferred timing errors (setup+hold violations at ss corners; timing met at FF corners and at nom_tt), flow completed full physical flow then exited on deferred timing error",
+  "physical_flow_completed": "Full physical flow: floorplan → placement → CTS → routing → fill → RCX → STA post-PNR → GDS streamout → DRC → LVS",
+  "post_pnr_nom_tt_025C_1v80": {
+    "instance_count": 100813,
+    "die_area_um2": 732647,
+    "core_area_um2": 703300,
+    "instance_area_um2": 703300,
+    "power_total_W": 0.06984717398881912,
+    "power_internal_W": 0.038677580654621124,
+    "power_switching_W": 0.031169086694717407,
+    "power_leakage_W": 5.085364023216243e-07,
+    "setup_WNS_ns": 0.5751,
+    "setup_TNS_ns": 0.0,
+    "hold_WNS_ns": -0.661,
+    "max_slew_violations": 383,
+    "max_cap_violations": 55,
+    "max_fanout_violations": 0
+  },
+  "post_pnr_all_corners_setup_WNS_ns": {
+    "nom_tt_025C_1v80": 0.5751,
+    "max_tt_025C_1v80": -0.0456,
+    "min_tt_025C_1v80": 1.3569,
+    "nom_ss_100C_1v60": -12.146,
+    "max_ss_100C_1v60": -13.3357,
+    "min_ss_100C_1v60": -10.6908,
+    "nom_ff_n40C_1v95": 5.849,
+    "max_ff_n40C_1v95": 5.4243,
+    "min_ff_n40C_1v95": 6.354
+  },
+  "post_pnr_all_corners_hold_WNS_ns": {
+    "nom_tt_025C_1v80": -0.661,
+    "max_tt_025C_1v80": -0.7461,
+    "min_tt_025C_1v80": -0.5881,
+    "nom_ss_100C_1v60": -1.2329,
+    "max_ss_100C_1v60": -1.3617,
+    "min_ss_100C_1v60": -1.1207,
+    "nom_ff_n40C_1v95": -0.4013,
+    "max_ff_n40C_1v95": -0.4654,
+    "min_ff_n40C_1v95": -0.3452
+  },
+  "drc_lvs_status": {
+    "routing_drc": "clear",
+    "magic_drc": "clear",
+    "klayout_drc": "clear",
+    "lvs": "clear"
+  },
+  "notes": "Attempt 3 (last attempt, changed strategy: 15ns period, 50% util, 60% density, SDC set_disable_timing removed): timing met at FF corners and nom_tt (WNS +0.575ns) but fails at ss corners (WNS -13.34ns) and hold all corners. DRC/LVS clear. Reduce period achieved at nom_tt: 15 - 0.5751 = 14.4249 ns (~69.3 MHz)."
+}

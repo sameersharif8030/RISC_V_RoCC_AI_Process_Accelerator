@@ -1,0 +1,36 @@
+
+ /----------------------------------------------------------------------------\
+ |  yosys -- Yosys Open SYnthesis Suite                                       |
+ |  Copyright (C) 2012 - 2026  Claire Xenia Wolf <claire@yosyshq.com>         |
+ |  Distributed under an ISC-like license, type "license" to see terms        |
+ \----------------------------------------------------------------------------/
+ Yosys 0.71 (git sha1 b4c586fd3, Release, GNU /usr/bin/c++ 13.3.0)
+
+-- Running command `read_verilog -sv synth/rtl/mac_pe.sv; read_verilog -sv synth/rtl/mac_array.sv; read_verilog -sv synth/rtl/post_process.sv; read_verilog -sv synth/rtl/scratchpad.sv; read_verilog -sv synth/rtl/top_accelerator.sv; read_verilog -sv synth/rtl/rv32im_core.sv; read_verilog -sv synth/rtl/top.sv; hierarchy -top top_accelerator; proc; opt; fsm; opt; techmap; opt; flatten; stat -liberty /foss/pdks/sky130A/libs.ref/sky130_fd_sc_hd/lib/sky130_fd_sc_hd__tt_025C_1v80.lib.gz' --
+
+1. Executing Verilog-2005 frontend: synth/rtl/mac_pe.sv
+Parsing SystemVerilog input from `synth/rtl/mac_pe.sv' to AST representation.
+Generating RTLIL representation for module `\mac_pe'.
+Successfully finished Verilog frontend.
+
+...
+31640:   Area for cell type $_AND_ is unknown!
+31641:   Area for cell type $_MUX_ is unknown!
+31642:   Area for cell type $_NOT_ is unknown!
+31643:   Area for cell type $_OR_ is unknown!
+31644:   Area for cell type $_SDFFE_PP0P_ is unknown!
+31645:   Area for cell type $_SDFF_PP0_ is unknown!
+31646:   Area for cell type $_XOR_ is unknown!
+31647:   Area for cell type $memrd is unknown!
+31648:   Area for cell type $memwr_v2 is unknown!
+31649:   Area for cell type $scopeinfo is unknown!
+31655:DONE
+...
+   Area for cell type $memwr_v2 is unknown!
+   Area for cell type $scopeinfo is unknown!
+
+Warnings: 3 unique messages, 7 total
+End of script. Logfile hash: dd88154459, time: 37.63s, user: 38.28s, system: 0.17s, MEM: 219.97 MB peak
+Yosys 0.71 (git sha1 b4c586fd3, Release, GNU /usr/bin/c++ 13.3.0)
+Time spent: 47% 12x proc_mux (18 sec), 29% 12x proc_dff (11 sec), ...
+DONE
