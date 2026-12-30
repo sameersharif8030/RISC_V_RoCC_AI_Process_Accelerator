@@ -1,0 +1,24 @@
+<!-- Hero banner: RV32IM RoCC INT8 AI Accelerator -->
+<svg xmlns="http://www.w3.org/2000/svg" width="1200" viewBox="0 0 1200 300" fill="#14102B">
+  <rect width="1200" height="300" fill="#14102B" rx="12"/>
+  <!-- Decorative gradient ring -->
+  <circle cx="600" cy="100" r="80" fill="none" stroke="#FF6B35" stroke-width="1.5" opacity="0.4"/>
+  <circle cx="600" cy="100" r="60" fill="none" stroke="#2EC4B6" stroke-width="1.5" opacity="0.4"/>
+  <circle cx="600" cy="100" r="40" fill="none" stroke="#E0479E" stroke-width="1.5" opacity="0.4"/>
+  <!-- Retro-futuristic accent line -->
+  <line x1="100" y1="150" x2="1100" y2="150" stroke="#FF6B35" stroke-width="3" stroke-linecap="round"/>
+  <!-- Project title -->
+  <text x="50%" y="80" text-anchor="middle" font-family="system-ui, sans-serif" font-size="32" font-weight="bold" fill="#F2E9D0">rocc-clean</text>
+  <!-- Subtitle / project category -->
+  <text x="50%" y="120" text-anchor="middle" font-family="system-ui, sans-serif" font-size="18" fill="#F2E9D0">RISC-V Rocc INT8 AI Accelerator</text>
+  <!-- Verified metrics summary -->
+  <g transform="translate(50, 200)">
+    <text x="0" y="0" font-family="monospace" font-size="12" fill="#F2E9D0">Accuracy: MNIST 0.9576 · FMNIST 0.8561 · KMNIST 0.7776</text>
+    <text x="0" y="14" font-family="monospace" font-size="12" fill="#F2E9D0">Speedup: 10.17x @lat1 · 8.34x @lat10 · 6.90x @lat50</text>
+    <text x="0" y="28" font-family="monospace" font-size="12" fill="#F2E9D0">Cycles/sample: 11,049.7 (bit-exact, 3 datasets)</text>
+  </g>
+  <!-- PPA measured data -->
+  <g transform="translate(850, 200)">
+    <text x="0" y="0" font-family="monospace" font-size="12" fill="#F2E9D0">PPA: 732,647 μm² · 69.85 mW · DRC/LVS clear</text>
+  </g>
+</svg>

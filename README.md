@@ -1,13 +1,6 @@
 # rocc-clean — RISC-V RoCC INT8 AI Coprocessor
 
-[RISC-V RoCC-style INT8 AI coprocessor (Tier B)](https://github.com/sameersharif8030/RISC_V_RoCC_AI_Process_Accelerator):
-a flat RV32IM host core with a custom-0 RoCC port driving a 4×4 INT8 MAC
-array accelerator with scratchpad, DMA and post-processing. Verified
-bit-exact across RTL, firmware, and full 10,000-image end-to-end evaluation.
-
-![](https://img.shields.io/badge/verilator-0.66-00FFAA?logo=verilator&logoColor=black)
-![](https://img.shields.io/badge/yosys-0.66-1e1e2e?logoColor=white)
-![](https://img.shields.io/badge/license-MIT-00FFAA?logo=opensource&logoColor=black)
+[![rocc-clean](assets/readme/herobanner.svg)](https://github.com/sameersharif8030/RISC_V_RoCC_AI_Process_Accelerator)
 
 ---
 

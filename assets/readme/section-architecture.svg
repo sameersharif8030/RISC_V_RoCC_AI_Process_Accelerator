@@ -1,0 +1,13 @@
+<!-- Section header: Architecture -->
+<svg xmlns="http://www.w3.org/2000/svg" width="1200" viewBox="0 0 1200 80" fill="none">
+  <rect width="1200" height="80" fill="#14102B" rx="8"/>
+  <path d="M100 20 L100 60 stroke:#FF6B35 stroke-width=2 stroke-linecap=round"/>
+  <path d="M250 20 L250 60 stroke:#2EC4B6 stroke-width=2 stroke-linecap=round"/>
+  <path d="M400 20 L400 60 stroke:#E0479E stroke-width=2 stroke-linecap=round"/>
+  <path d="M550 20 L550 60 stroke:#FF6B35 stroke-width=2 stroke-linecap=round"/>
+  <path d="M700 20 L700 60 stroke:#2EC4B6 stroke-width=2 stroke-linecap=round"/>
+  <path d="M850 20 L850 60 stroke:#E0479E stroke-width=2 stroke-linecap=round"/>
+  <path d="M1000 20 L1000 60 stroke:#FF6B35 stroke-width=2 stroke-linecap=round"/>
+  <!-- Label -->
+  <text x="50%" y="40" text-anchor="middle" font-family="system-ui, sans-serif" font-size="16" font-weight="bold" fill="#F2E9D0">Architecture</text>
+</svg>
