@@ -1,4 +1,4 @@
-<picture><source media="(prefers-color-scheme: light)" srcset="assets/readme/hero-lightt.png"><img src="assets/readme/hero-darkk.png" width="100%" alt="RoCC AI MAC CoProcessor: RISC-V RoCC-style INT8 accelerator"></picture>
+<picture><source media="(prefers-color-scheme: light)" srcset="assets/readme/hero-lightt.svg"><img src="assets/readme/hero-darkk.svg" width="100%" alt="RoCC AI MAC CoProcessor: RISC-V RoCC-style INT8 accelerator"></picture>
 
 <p align="right"><a href="https://github.com/sameersharif8030/RISC_V_RoCC_AI_Process_Accelerator/actions/workflows/ci.yml"><img src="https://github.com/sameersharif8030/RISC_V_RoCC_AI_Process_Accelerator/actions/workflows/ci.yml/badge.svg" alt="CI"></a></p>
 
