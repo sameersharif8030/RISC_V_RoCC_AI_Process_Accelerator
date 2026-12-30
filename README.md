@@ -1,15 +1,16 @@
-<p align="center"><img src="assets/readme/hero.svg" width="100%" alt="rocc-clean: RISC-V RoCC-style INT8 AI accelerator"></p>
+<picture><source media="(prefers-color-scheme: light)" srcset="assets/readme/hero-light.svg"><img src="assets/readme/hero-dark.svg" width="100%" alt="rocc-clean: RISC-V RoCC-style INT8 accelerator"></picture>
 
-<p align="center">
-  <a href="https://github.com/sameersharif8030/RISC_V_RoCC_AI_Process_Accelerator/actions/workflows/ci.yml"><img src="https://github.com/sameersharif8030/RISC_V_RoCC_AI_Process_Accelerator/actions/workflows/ci.yml/badge.svg" alt="CI"></a>
-</p>
+<p align="right"><a href="https://github.com/sameersharif8030/RISC_V_RoCC_AI_Process_Accelerator/actions/workflows/ci.yml"><img src="https://github.com/sameersharif8030/RISC_V_RoCC_AI_Process_Accelerator/actions/workflows/ci.yml/badge.svg" alt="CI"></a></p>
+
+<picture><source media="(prefers-color-scheme: light)" srcset="assets/readme/spec-light.svg"><img src="assets/readme/spec-dark.svg" width="100%" alt="RV32IM, 4x4 INT8, 32 KiB memory and 16 KiB scratchpad"></picture>
+
+<p align="center"><a href="#results"><picture><source media="(prefers-color-scheme: light)" srcset="assets/readme/nav-results-light.svg"><img src="assets/readme/nav-results-dark.svg" width="16%" alt="results"></picture></a><a href="#architecture"><picture><source media="(prefers-color-scheme: light)" srcset="assets/readme/nav-architecture-light.svg"><img src="assets/readme/nav-architecture-dark.svg" width="16%" alt="architecture"></picture></a><a href="#isa"><picture><source media="(prefers-color-scheme: light)" srcset="assets/readme/nav-isa-light.svg"><img src="assets/readme/nav-isa-dark.svg" width="16%" alt="isa"></picture></a><a href="#verification"><picture><source media="(prefers-color-scheme: light)" srcset="assets/readme/nav-verification-light.svg"><img src="assets/readme/nav-verification-dark.svg" width="16%" alt="verification"></picture></a><a href="#run"><picture><source media="(prefers-color-scheme: light)" srcset="assets/readme/nav-run-light.svg"><img src="assets/readme/nav-run-dark.svg" width="16%" alt="run"></picture></a><a href="#limitations"><picture><source media="(prefers-color-scheme: light)" srcset="assets/readme/nav-limitations-light.svg"><img src="assets/readme/nav-limitations-dark.svg" width="16%" alt="limitations"></picture></a></p>
 
 A RoCC-style INT8 accelerator (4×4 MAC array, scratchpad, DMA) beside a custom RV32IM core, running 784→16→10 networks. **Bit-exact with the Python quantized golden model on 10,000 images per dataset. All performance figures come from simulation.**
 
-<p align="center"><img src="assets/readme/link.svg" width="100%" alt=""></p>
-<p align="center"><img src="assets/readme/s-results.svg" width="100%" alt="Results"></p>
+<a id="results"></a>
 
-The hardware accuracy equals the quantized accuracy on all three datasets.
+<picture><source media="(prefers-color-scheme: light)" srcset="assets/readme/h-results-light.svg"><img src="assets/readme/h-results-dark.svg" width="100%" alt="Results"></picture>
 
 | Dataset | Float acc | Quant acc | Δ (quant − float) | Bit-exact |
 |---|---|---|---|---|
@@ -17,16 +18,30 @@ The hardware accuracy equals the quantized accuracy on all three datasets.
 | Fashion-MNIST | 0.8596 | 0.8561 | −0.0035 | 10,000 / 10,000 |
 | KMNIST | 0.7817 | 0.7776 | −0.0041 | 10,000 / 10,000 |
 
-<p align="center"><img src="assets/readme/speedup.svg" width="100%" alt="10.17x at latency 1, 8.34x at latency 10, 6.90x at latency 50"></p>
-<p align="center"><img src="assets/readme/cycles.svg" width="100%" alt="Cycle breakdown per image"></p>
+<picture><source media="(prefers-color-scheme: light)" srcset="assets/readme/speedup-light.svg"><img src="assets/readme/speedup-dark.svg" width="100%" alt="Speedup 10.17x, 8.34x, 6.90x at memory latency 1, 10, 50"></picture>
 
-Speedup compares firmware cycles per image with a CPU-only run of the same network (1,000 images). Latency is memory latency in cycles. The figures assume the weights stay in the scratchpad between images; reloading them for every image takes 18,204 cycles at latency 1.
+<picture><source media="(prefers-color-scheme: light)" srcset="assets/readme/cycles-light.svg"><img src="assets/readme/cycles-dark.svg" width="100%" alt="Cycle breakdown per image"></picture>
 
-<p align="center"><img src="assets/readme/link.svg" width="100%" alt=""></p>
-<p align="center"><img src="assets/readme/s-arch.svg" width="100%" alt="Architecture"></p>
-<p align="center"><img src="assets/readme/architecture.svg" width="100%" alt="CPU, decoder, DMA and scratchpad, MAC array, post-processing and memory"></p>
+Speedup compares firmware cycles per image with a CPU-only run of the same network (1,000 images). Latency is memory latency in cycles. The figures assume weights stay in the scratchpad.
 
-<details><summary><b>Accelerator controller states</b></summary>
+<a id="architecture"></a>
+
+<picture><source media="(prefers-color-scheme: light)" srcset="assets/readme/h-architecture-light.svg"><img src="assets/readme/h-architecture-dark.svg" width="100%" alt="Architecture"></picture>
+
+<picture><source media="(prefers-color-scheme: light)" srcset="assets/readme/architecture-light.svg"><img src="assets/readme/architecture-dark.svg" width="100%" alt="Block diagram"></picture>
+
+| Block | RTL file |
+|---|---|
+| RV32IM core | [`rtl/rv32im_core.sv`](rtl/rv32im_core.sv) |
+| Decode, FSM, DMA | [`rtl/top_accelerator.sv`](rtl/top_accelerator.sv) |
+| Scratchpad | [`rtl/scratchpad.sv`](rtl/scratchpad.sv) |
+| 4×4 MAC array | [`rtl/mac_array.sv`](rtl/mac_array.sv), [`rtl/mac_pe.sv`](rtl/mac_pe.sv) |
+| Post-process | [`rtl/post_process.sv`](rtl/post_process.sv) |
+| Memory and integration | [`rtl/top.sv`](rtl/top.sv) |
+
+<picture><source media="(prefers-color-scheme: light)" srcset="assets/readme/scratchpad-light.svg"><img src="assets/readme/scratchpad-dark.svg" width="100%" alt="Scratchpad memory map"></picture>
+
+<details><summary><b>Controller states</b></summary>
 
 ```mermaid
 stateDiagram-v2
@@ -54,10 +69,13 @@ stateDiagram-v2
 
 </details>
 
-<p align="center"><img src="assets/readme/link.svg" width="100%" alt=""></p>
-<p align="center"><img src="assets/readme/s-isa.svg" width="100%" alt="Instructions"></p>
+<a id="isa"></a>
 
-All commands use the RISC-V `custom-0` opcode (`0x0B`); `funct7` selects the command.
+<picture><source media="(prefers-color-scheme: light)" srcset="assets/readme/h-isa-light.svg"><img src="assets/readme/h-isa-dark.svg" width="100%" alt="ISA and opcodes"></picture>
+
+<picture><source media="(prefers-color-scheme: light)" srcset="assets/readme/isa-light.svg"><img src="assets/readme/isa-dark.svg" width="100%" alt="custom-0 R-type instruction fields"></picture>
+
+<details><summary><b>Opcode table</b></summary>
 
 | funct7 | Command | Purpose |
 |---|---|---|
@@ -69,10 +87,38 @@ All commands use the RISC-V `custom-0` opcode (`0x0B`); `funct7` selects the com
 | `0x05` | BIAS_WR | Write a column bias |
 | `0x06` | PERF_RD | Read a performance counter |
 
-<p align="center"><img src="assets/readme/link.svg" width="100%" alt=""></p>
-<p align="center"><img src="assets/readme/s-physical.svg" width="100%" alt="Physical design"></p>
+</details>
 
-Sky130A, LibreLane, third attempt, post-route, with a **reduced 64×32 scratchpad** (the design default is 4096×32).
+<a id="verification"></a>
+
+<picture><source media="(prefers-color-scheme: light)" srcset="assets/readme/h-verification-light.svg"><img src="assets/readme/h-verification-dark.svg" width="100%" alt="Verification"></picture>
+
+**`BIT-EXACT 30,000 / 30,000`** · **`CORE 1467 / 1467`** · **`ACCEL 171,106 tests, 0 errors`**
+
+<details><summary><b>Receipts and commands</b></summary>
+
+- [Verification report](VERIFICATION_REPORT.md)
+- [Evaluation data](results/phase6/summary.csv)
+- [Verilator waveform](docs/img/waveform.svg)
+
+```bash
+make lint
+make test
+```
+
+</details>
+
+<a id="run"></a>
+
+<picture><source media="(prefers-color-scheme: light)" srcset="assets/readme/h-run-light.svg"><img src="assets/readme/h-run-dark.svg" width="100%" alt="Run and synthesis"></picture>
+
+```bash
+make synth    # Yosys synthesis
+make eval     # end-to-end evaluation (needs data/)
+make report   # regenerate reports from results/
+```
+
+Sky130A, LibreLane, post-route, with a **reduced 64×32 scratchpad** (design default 4096×32):
 
 | Item | Result |
 |---|---|
@@ -81,33 +127,16 @@ Sky130A, LibreLane, third attempt, post-route, with a **reduced 64×32 scratchpa
 | DRC and LVS | Clear |
 | **Timing** | **Not closed**: setup fails at slow corners, hold fails at all corners |
 
-Details: [PPA report](PPA_REPORT.md) and [physical design notes](docs/PHYSICAL_DESIGN.md).
+Details: [PPA report](PPA_REPORT.md), [physical design notes](docs/PHYSICAL_DESIGN.md).
 
-<p align="center"><img src="assets/readme/link.svg" width="100%" alt=""></p>
-<p align="center"><img src="assets/readme/s-run.svg" width="100%" alt="Reproduce"></p>
+<!-- Layout capture slot: add the KLayout image here when ready. -->
 
-```bash
-make lint     # static checks
-make test     # core and accelerator regressions
-make synth    # Yosys synthesis
-make eval     # end-to-end evaluation (needs data/)
-make report   # regenerate reports from results/
-```
+<a id="limitations"></a>
 
-| Folder | Contents |
-|---|---|
-| `rtl/` | SystemVerilog design |
-| `sim/` | Verilator testbenches and regressions |
-| `fw/`, `sw/` | Firmware and RoCC driver |
-| `python/`, `golden/` | Training and golden model |
-| `tools/` | Evaluation and report scripts |
-| `results/` | Measured data |
+### Limitations
 
-<p align="center"><img src="assets/readme/link.svg" width="100%" alt=""></p>
-<p align="center"><img src="assets/readme/s-limits.svg" width="100%" alt="Limitations"></p>
-
-- Simulation results only; no FPGA or silicon measurements.
+- Simulation only; no FPGA or silicon measurements.
 - Timing does not close, so no maximum frequency or energy per image is claimed.
 - Small fully connected networks only.
 
-See [limitations and future work](LIMITATIONS_AND_FUTURE_WORK.md) and the [license](LICENSE).
+[Limitations and future work](LIMITATIONS_AND_FUTURE_WORK.md) · [License](LICENSE)
