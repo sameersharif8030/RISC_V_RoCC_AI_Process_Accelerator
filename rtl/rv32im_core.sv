@@ -45,7 +45,9 @@ module rv32im_core #(
     output logic                   rocc_cmd_valid,
     input  logic                   rocc_cmd_ready,
     output logic [6:0]             rocc_cmd_funct7,
-    output logic [2:0]             rocc_cmd_funct3,
+    output logic                   rocc_cmd_xd,
+    output logic                   rocc_cmd_xs1,
+    output logic                   rocc_cmd_xs2,
     output logic [XLEN-1:0]        rocc_cmd_rs1,
     output logic [XLEN-1:0]        rocc_cmd_rs2,
     output logic [4:0]             rocc_cmd_rd,
@@ -531,7 +533,9 @@ module rv32im_core #(
     // accepted command) before retiring.
     assign rocc_cmd_valid  = (rocc_state == 2'd0) && ex_valid && ex_is_custom0;
     assign rocc_cmd_funct7 = ex_funct7;
-    assign rocc_cmd_funct3 = ex_funct3;
+    assign rocc_cmd_xd     = ex_funct3[2];
+    assign rocc_cmd_xs1    = ex_funct3[1];
+    assign rocc_cmd_xs2    = ex_funct3[0];
     assign rocc_cmd_rs1    = ex_rs1_val;
     assign rocc_cmd_rs2    = ex_rs2_val;
     assign rocc_cmd_rd     = ex_rd;

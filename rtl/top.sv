@@ -78,7 +78,8 @@ module top #(
     output logic [6:0]             top_ex_opcode,
     output logic [31:0]            top_id_instr,
     output logic [31:0]            top_ex_instr,
-    output logic [XLEN-1:0]        top_mem0
+    output logic [XLEN-1:0]        top_mem0,
+    output logic                   top_accel_busy
 );
 
     localparam int MEM_ADDR_W = $clog2(MEM_WORDS);
@@ -106,7 +107,9 @@ module top #(
     logic                   rocc_cmd_valid;
     logic                   rocc_cmd_ready;
     logic [6:0]             rocc_cmd_funct7;
-    logic [2:0]             rocc_cmd_funct3;
+    logic                   rocc_cmd_xd;
+    logic                   rocc_cmd_xs1;
+    logic                   rocc_cmd_xs2;
     logic [XLEN-1:0]        rocc_cmd_rs1;
     logic [XLEN-1:0]        rocc_cmd_rs2;
     logic [4:0]             rocc_cmd_rd;
@@ -236,7 +239,8 @@ module top #(
         .dmem_req_wdata(dmem_req_wdata), .dmem_req_size(dmem_req_size),
         .dmem_resp_valid(dmem_resp_valid), .dmem_resp_rdata(dmem_resp_rdata),
         .rocc_cmd_valid(rocc_cmd_valid), .rocc_cmd_ready(rocc_cmd_ready),
-        .rocc_cmd_funct7(rocc_cmd_funct7), .rocc_cmd_funct3(rocc_cmd_funct3),
+        .rocc_cmd_funct7(rocc_cmd_funct7), .rocc_cmd_xd(rocc_cmd_xd),
+        .rocc_cmd_xs1(rocc_cmd_xs1), .rocc_cmd_xs2(rocc_cmd_xs2),
         .rocc_cmd_rs1(rocc_cmd_rs1), .rocc_cmd_rs2(rocc_cmd_rs2),
         .rocc_cmd_rd(rocc_cmd_rd),
         .rocc_resp_valid(rocc_resp_valid), .rocc_resp_ready(rocc_resp_ready),
@@ -277,13 +281,14 @@ module top #(
     top_accelerator #(.ARRAY_N(ARRAY_N), .DATA_W(DATA_W), .ACC_W(ACC_W),
                       .SPAD_DEPTH(SPAD_DEPTH), .XLEN(XLEN)) accel_inst (
         .clk(clk), .reset(reset),
-        .cmd_valid(rocc_cmd_valid), .cmd_ready(rocc_cmd_ready),
-        .cmd_opcode(7'h0B),             // RoCC custom-0 opcode
-        .cmd_funct7(rocc_cmd_funct7),   // funct7 carries the command id
-        .cmd_funct3(rocc_cmd_funct3),
-        .cmd_rs1(rocc_cmd_rs1), .cmd_rs2(rocc_cmd_rs2), .cmd_rd(rocc_cmd_rd),
-        .resp_valid(rocc_resp_valid), .resp_ready(rocc_resp_ready),
-        .resp_rd(rocc_resp_rd), .resp_data(rocc_resp_data),
+        .rocc_cmd_valid(rocc_cmd_valid), .rocc_cmd_ready(rocc_cmd_ready),
+        .rocc_cmd_funct7(rocc_cmd_funct7), .rocc_cmd_xd(rocc_cmd_xd),
+        .rocc_cmd_xs1(rocc_cmd_xs1), .rocc_cmd_xs2(rocc_cmd_xs2),
+        .rocc_cmd_rs1(rocc_cmd_rs1), .rocc_cmd_rs2(rocc_cmd_rs2),
+        .rocc_cmd_rd(rocc_cmd_rd),
+        .rocc_resp_valid(rocc_resp_valid), .rocc_resp_ready(rocc_resp_ready),
+        .rocc_resp_rd(rocc_resp_rd), .rocc_resp_data(rocc_resp_data),
+        .rocc_busy(top_accel_busy),
         .mem_req_valid(dma_req_valid), .mem_req_ready(dma_req_ready),
         .mem_req_addr(dma_req_addr), .mem_req_wen(dma_req_wen),
         .mem_req_wdata(dma_req_wdata),

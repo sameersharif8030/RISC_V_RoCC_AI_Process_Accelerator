@@ -29,20 +29,26 @@ module top_accelerator #(
     input  logic                   reset,
 
     // ---------------- RoCC command (host -> accel) ----------------
-    input  logic                   cmd_valid,
-    output logic                   cmd_ready,
-    input  logic [6:0]             cmd_opcode,
-    input  logic [6:0]             cmd_funct7,
-    input  logic [2:0]             cmd_funct3,
-    input  logic [XLEN-1:0]        cmd_rs1,
-    input  logic [XLEN-1:0]        cmd_rs2,
-    input  logic [4:0]             cmd_rd,
+    // Rocket RoCCIO-style: funct7 selects command; xd/xs1/xs2 are separate
+    // operand-valid flags (not packed into funct3).
+    input  logic                   rocc_cmd_valid,
+    output logic                   rocc_cmd_ready,
+    input  logic [6:0]             rocc_cmd_funct7,
+    input  logic                   rocc_cmd_xd,
+    input  logic                   rocc_cmd_xs1,
+    input  logic                   rocc_cmd_xs2,
+    input  logic [XLEN-1:0]        rocc_cmd_rs1,
+    input  logic [XLEN-1:0]        rocc_cmd_rs2,
+    input  logic [4:0]             rocc_cmd_rd,
 
     // ---------------- RoCC response (accel -> host) ----------------
-    output logic                   resp_valid,
-    input  logic                   resp_ready,
-    output logic [4:0]             resp_rd,
-    output logic [XLEN-1:0]        resp_data,
+    output logic                   rocc_resp_valid,
+    input  logic                   rocc_resp_ready,
+    output logic [4:0]             rocc_resp_rd,
+    output logic [XLEN-1:0]        rocc_resp_data,
+
+    // ---------------- Accelerator busy ----------------
+    output logic                   rocc_busy,
 
     // ---------------- DMA memory port ----------------
     output logic                   mem_req_valid,
@@ -77,14 +83,15 @@ module top_accelerator #(
     localparam logic [6:0] CMD_BIAS_WR = 7'h05;
     localparam logic [6:0] CMD_PERF_RD = 7'h06;
 
-    logic opcode_ok, funct7_ok, funct3_ok;
+    logic funct7_ok, funct3_ok;
     logic xd, xs1, xs2;
-    assign {xd, xs1, xs2} = cmd_funct3;
-    assign opcode_ok = (cmd_opcode == 7'h0B);
-    assign funct7_ok = (cmd_funct7 <= CMD_PERF_RD);
+    assign xd = rocc_cmd_xd;
+    assign xs1 = rocc_cmd_xs1;
+    assign xs2 = rocc_cmd_xs2;
+    assign funct7_ok = (rocc_cmd_funct7 <= CMD_PERF_RD);
 
     always_comb begin
-        unique case (cmd_funct7)
+        unique case (rocc_cmd_funct7)
             CMD_CFG:     funct3_ok = (xd == 1'b0 && xs1 == 1'b1 && xs2 == 1'b1);
             CMD_LD_W:    funct3_ok = (xd == 1'b0 && xs1 == 1'b1 && xs2 == 1'b1);
             CMD_LD_A:    funct3_ok = (xd == 1'b0 && xs1 == 1'b1 && xs2 == 1'b1);
@@ -157,7 +164,7 @@ module top_accelerator #(
     endfunction
 
     // ---------------- Captured command / state ----------------
-    logic [4:0]       cmd_rd_r;
+    logic [4:0]       rocc_cmd_rd_r;
     logic [15:0]      dma_rem;
     logic [15:0]      dma_spad_addr;
     logic [31:0]      dma_mem_addr;
@@ -187,26 +194,26 @@ module top_accelerator #(
         wpr_c    = (kcfg + 32'd3) >> 2;
         ng32     = (ncfg + 32'd3) >> 2;
         ng_c     = ng32[2:0];
-        ld_len_c = {16'd0, cmd_rs2[31:16]};
-        ld_dst_c = {16'd0, cmd_rs2[15:0]};
+        ld_len_c = {16'd0, rocc_cmd_rs2[31:16]};
+        ld_dst_c = {16'd0, rocc_cmd_rs2[15:0]};
         ld_dst_end_c = ld_dst_c + ld_len_c;
-        ex_waddr_c = {16'd0, cmd_rs2[31:16]};
-        ex_oaddr_c = {16'd0, cmd_rs2[15:0]};
+        ex_waddr_c = {16'd0, rocc_cmd_rs2[31:16]};
+        ex_oaddr_c = {16'd0, rocc_cmd_rs2[15:0]};
         w_words_c = {32'd0, ncfg} * {32'd0, wpr_c};
-        in_end    = {32'd0, cmd_rs1} + {32'd0, wpr_c};
+        in_end    = {32'd0, rocc_cmd_rs1} + {32'd0, wpr_c};
         w_end     = {32'd0, ex_waddr_c} + w_words_c;
         out_end   = {32'd0, ex_oaddr_c} + {32'd0, ng32};
-        cmd_base_ok  = opcode_ok && funct7_ok && funct3_ok;
+        cmd_base_ok  = funct7_ok && funct3_ok;
         cmd_range_ok = 1'b0;
 
-        unique case (cmd_funct7)
+        unique case (rocc_cmd_funct7)
             CMD_CFG: begin
-                cmd_range_ok = (cmd_rs1 < 32'd16);
+                cmd_range_ok = (rocc_cmd_rs1 < 32'd16);
             end
             CMD_LD_W, CMD_LD_A: begin
                 if (ld_len_c == 32'd0) begin
                     cmd_range_ok = 1'b1;  // zero-length DMA is a safe no-op
-                end else if (cmd_rs1[1:0] != 2'b00) begin
+                end else if (rocc_cmd_rs1[1:0] != 2'b00) begin
                     cmd_range_ok = 1'b0;  // memory address must be word-aligned
                 end else if ((ld_dst_c < SPAD_DEPTH) && (ld_len_c <= SPAD_DEPTH) &&
                              (ld_dst_end_c <= SPAD_DEPTH)) begin
@@ -222,7 +229,7 @@ module top_accelerator #(
                 end else if (kcfg > (SPAD_DEPTH * 4) || ncfg > MAX_COLS) begin
                     cmd_range_ok = 1'b0;
                 end else begin
-                    cmd_range_ok = (cmd_rs1 < SPAD_DEPTH) &&
+                    cmd_range_ok = (rocc_cmd_rs1 < SPAD_DEPTH) &&
                                    (ex_waddr_c < SPAD_DEPTH) &&
                                    (ex_oaddr_c < SPAD_DEPTH) &&
                                    (in_end   <= 64'(SPAD_DEPTH)) &&
@@ -231,22 +238,22 @@ module top_accelerator #(
                 end
             end
             CMD_READ: begin
-                cmd_range_ok = (cmd_rs1[31:5] == 27'd0) &&
+                cmd_range_ok = (rocc_cmd_rs1[31:5] == 27'd0) &&
                                (ncfg != 32'd0) && (ncfg <= MAX_COLS) &&
-                               ({28'd0, cmd_rs1[3:0]} < ncfg);
+                               ({28'd0, rocc_cmd_rs1[3:0]} < ncfg);
             end
             CMD_BIAS_WR: begin
-                cmd_range_ok = (cmd_rs1 < MAX_COLS);
+                cmd_range_ok = (rocc_cmd_rs1 < MAX_COLS);
             end
             CMD_PERF_RD: begin
                 // Selectors 0-6 aggregate counters; 7-20 per-FSM-state counters.
-                cmd_range_ok = (cmd_rs1 <= 32'd20);
+                cmd_range_ok = (rocc_cmd_rs1 <= 32'd20);
             end
             default: cmd_range_ok = 1'b0;
         endcase
 
         cmd_ok     = cmd_base_ok && cmd_range_ok;
-        cmd_accept = cmd_valid && cmd_ready;
+        cmd_accept = rocc_cmd_valid && rocc_cmd_ready;
         cmd_reject = cmd_accept && !cmd_ok;
     end
 
@@ -409,15 +416,15 @@ module top_accelerator #(
     assign mem_req_wdata = 32'd0;
 
     // ---------------- Response outputs ----------------
-    assign resp_valid = (state == ST_RESP);
-    assign resp_rd    = resp_rd_reg;
-    assign resp_data  = resp_data_reg;
+    assign rocc_resp_valid = (state == ST_RESP);
+    assign rocc_resp_rd    = resp_rd_reg;
+    assign rocc_resp_data  = resp_data_reg;
 
     // ---------------- Command accept / FSM / datapath sequential ----------------
     always_ff @(posedge clk) begin
         if (reset) begin
             state           <= ST_IDLE;
-            cmd_rd_r        <= 5'd0;
+            rocc_cmd_rd_r        <= 5'd0;
             resp_rd_reg     <= 5'd0;
             resp_data_reg   <= '0;
             dma_rem         <= 16'd0;
@@ -462,9 +469,9 @@ module top_accelerator #(
                 dma_cycles <= sat_inc(dma_cycles);
             if (state == ST_EX_MAC_RUN)
                 mac_cycles <= sat_inc(mac_cycles);
-            if ((mem_req_valid && !mem_req_ready) || (resp_valid && !resp_ready))
+            if ((mem_req_valid && !mem_req_ready) || (rocc_resp_valid && !rocc_resp_ready))
                 stall_cycles <= sat_inc(stall_cycles);
-            if (state == ST_RESP && resp_ready)
+            if (state == ST_RESP && rocc_resp_ready)
                 commands_retired <= sat_inc(commands_retired);
             if (state == ST_LD_WAIT && mem_resp_valid)
                 dma_words_moved <= sat_inc(dma_words_moved);
@@ -472,25 +479,25 @@ module top_accelerator #(
             unique case (state)
                 ST_IDLE: begin
                     if (cmd_accept && cmd_ok) begin
-                        cmd_rd_r    <= cmd_rd;
-                        resp_rd_reg <= cmd_rd;
+                        rocc_cmd_rd_r    <= rocc_cmd_rd;
+                        resp_rd_reg <= rocc_cmd_rd;
                         resp_data_reg <= 32'd0;
-                        unique case (cmd_funct7)
+                        unique case (rocc_cmd_funct7)
                             CMD_CFG: begin
-                                if (cmd_rs1 <= 32'd10)
-                                    resp_data_reg <= cfg_reg[cmd_rs1[3:0]];
+                                if (rocc_cmd_rs1 <= 32'd10)
+                                    resp_data_reg <= cfg_reg[rocc_cmd_rs1[3:0]];
                                 else
                                     resp_data_reg <= 32'd0;
-                                if (cmd_rs1 <= 32'd10)
-                                    cfg_reg[cmd_rs1[3:0]] <= cmd_rs2;
+                                if (rocc_cmd_rs1 <= 32'd10)
+                                    cfg_reg[rocc_cmd_rs1[3:0]] <= rocc_cmd_rs2;
                                 state <= ST_RESP;
                             end
                             CMD_BIAS_WR: begin
-                                bias_reg[cmd_rs1[3:0]] <= $signed(cmd_rs2[ACC_W-1:0]);
+                                bias_reg[rocc_cmd_rs1[3:0]] <= $signed(rocc_cmd_rs2[ACC_W-1:0]);
                                 state <= ST_RESP;
                             end
                             CMD_PERF_RD: begin
-                                unique case (cmd_rs1[4:0])
+                                unique case (rocc_cmd_rs1[4:0])
                                     5'd0: resp_data_reg <= total_busy_cycles;
                                     5'd1: resp_data_reg <= dma_cycles;
                                     5'd2: resp_data_reg <= mac_cycles;
@@ -517,11 +524,11 @@ module top_accelerator #(
                                 state <= ST_RESP;
                             end
                             CMD_READ: begin
-                                if (cmd_rs1[4])
-                                    resp_data_reg <= raw_buf[cmd_rs1[3:0]];
+                                if (rocc_cmd_rs1[4])
+                                    resp_data_reg <= raw_buf[rocc_cmd_rs1[3:0]];
                                 else
-                                    resp_data_reg <= {{(XLEN-DATA_W){out_buf[cmd_rs1[3:0]][DATA_W-1]}},
-                                                      out_buf[cmd_rs1[3:0]]};
+                                    resp_data_reg <= {{(XLEN-DATA_W){out_buf[rocc_cmd_rs1[3:0]][DATA_W-1]}},
+                                                      out_buf[rocc_cmd_rs1[3:0]]};
                                 state <= ST_RESP;
                             end
                             CMD_LD_W, CMD_LD_A: begin
@@ -529,9 +536,9 @@ module top_accelerator #(
                                     resp_data_reg <= 32'd0;
                                     state <= ST_RESP;
                                 end else begin
-                                    dma_rem       <= cmd_rs2[31:16];
-                                    dma_spad_addr <= cmd_rs2[15:0];
-                                    dma_mem_addr  <= cmd_rs1;
+                                    dma_rem       <= rocc_cmd_rs2[31:16];
+                                    dma_spad_addr <= rocc_cmd_rs2[15:0];
+                                    dma_mem_addr  <= rocc_cmd_rs1;
                                     state <= ST_LD_RUN;
                                 end
                             end
@@ -540,9 +547,9 @@ module top_accelerator #(
                                     resp_data_reg <= 32'd0;
                                     state <= ST_RESP;
                                 end else begin
-                                    ex_in_r  <= cmd_rs1[SPAD_ADDR_W-1:0];
-                                    ex_w_r   <= cmd_rs2[16 +: SPAD_ADDR_W];
-                                    ex_out_r <= cmd_rs2[SPAD_ADDR_W-1:0];
+                                    ex_in_r  <= rocc_cmd_rs1[SPAD_ADDR_W-1:0];
+                                    ex_w_r   <= rocc_cmd_rs2[16 +: SPAD_ADDR_W];
+                                    ex_out_r <= rocc_cmd_rs2[SPAD_ADDR_W-1:0];
                                     ex_k_r   <= kcfg;
                                     ex_n_r   <= ncfg;
                                     ex_wpr_r <= wpr_c;
@@ -558,7 +565,7 @@ module top_accelerator #(
                 end
 
                 ST_RESP: begin
-                    if (resp_ready)
+                    if (rocc_resp_ready)
                         state <= ST_IDLE;
                 end
 
@@ -662,18 +669,21 @@ module top_accelerator #(
     always_ff @(posedge clk) begin
         if (reset)
             error_flag <= 1'b0;
-        else if (cmd_accept && cmd_ok && cmd_funct7 == CMD_CFG && cmd_rs1 == 32'd15)
+        else if (cmd_accept && cmd_ok && rocc_cmd_funct7 == CMD_CFG && rocc_cmd_rs1 == 32'd15)
             error_flag <= 1'b0;
         else if (cmd_reject || (state == ST_EX_MAC_RUN && mac_ovf))
             error_flag <= 1'b1;
     end
 
-    // cmd_ready only when idle
-    assign cmd_ready = (state == ST_IDLE);
+    // rocc_cmd_ready only when idle
+    assign rocc_cmd_ready = (state == ST_IDLE);
+
+// rocc_busy high whenever the accelerator is not idle
+    assign rocc_busy = (state != ST_IDLE);
 
     // Unused-input/state hygiene to avoid lint warnings.
     logic _unused;
-    assign _unused = ^{pp_sat, mac_acc_out, spad_rdata[31:0], cmd_rd_r,
+    assign _unused = ^{pp_sat, mac_acc_out, spad_rdata[31:0], rocc_cmd_rd_r,
                        ex_ng_r, raw_buf[0], pp_col_cur, ex_oaddr_c,
                        wpr_c[31], ncfg[31:4], out_col_c[3:2], ld_dst_end_c[31], w_addr_wide[63:SPAD_ADDR_W],
                        cfg_reg[11], cfg_reg[12], cfg_reg[13], cfg_reg[14]};

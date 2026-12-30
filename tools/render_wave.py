@@ -28,8 +28,8 @@ matplotlib.use("Agg")
 # VCD ids are the single-char references after the width in $var declarations.
 SIGNAL_GROUPS = {
     "Clock / reset": ["clk", "reset"],
-    "RoCC command (host -> accel)": ["cmd_valid", "cmd_ready", "cmd_opcode"],
-    "RoCC response (accel -> host)": ["resp_valid", "resp_ready"],
+    "RoCC command (host -> accel)": ["rocc_cmd_valid", "rocc_cmd_ready", "rocc_cmd_funct7"],
+    "RoCC response (accel -> host)": ["rocc_resp_valid", "rocc_resp_ready"],
     "DMA memory port": ["mem_req_valid", "mem_resp_valid"],
     "Accelerator datapath": ["mac_en", "spad_we"],
     "FSM state": ["state"],
@@ -203,9 +203,9 @@ def main() -> int:
     )
     fig.text(
         0.01, 0.02,
-        "Signal groups: clk/reset = clock & reset; RoCC command = cmd_valid/cmd_ready/cmd_opcode "
-        "(opcode 0x0B: CFG=0x00, LD_W=0x01, LD_A=0x02, EXEC=0x03, READ=0x04); "
-        "RoCC response = resp_valid/resp_ready; DMA = mem_req_valid/mem_resp_valid; "
+        "Signal groups: clk/reset = clock & reset; RoCC command = rocc_cmd_valid/rocc_cmd_ready/rocc_cmd_funct7 "
+        "(funct7: CFG=0x00, LD_W=0x01, LD_A=0x02, EXEC=0x03, READ=0x04); "
+        "RoCC response = rocc_resp_valid/rocc_resp_ready; DMA = mem_req_valid/mem_resp_valid; "
         "datapath = mac_en (MAC busy) / spad_we (scratchpad write); state = FSM state "
         "(IDLE/RESP/LD_RUN/LD_WAIT/EX_CLEAR/EX_RD_IN/EX_CAP_IN/EX_RD_W/EX_CAP_W/"
         "EX_MAC_LOAD/EX_MAC_RUN/EX_NEXT/EX_PP/EX_WRITE).",

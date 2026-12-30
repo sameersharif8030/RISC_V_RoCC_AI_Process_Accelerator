@@ -13,7 +13,7 @@ host core (rv32im_core)  <RoCC custom-0>  top_accelerator  <DMA>  unified memory
 
 - **rv32im_core**: RV32IM + Zicsr (mcycle/mcycleh/minstret/minstreth), 5-stage
   in-order pipeline with branch/JAL/JALR squash, custom-0 held in EX until
-  `cmd_ready`, custom0 excluded from ALU writeback.
+  `rocc_cmd_ready`, custom0 excluded from ALU writeback.
 - **top_accelerator**: RoCC command/response handshake, SPAD-backed weight
   resident/reload, MAC array engine, post-process (clamp 0..127), config
   registers CFG[0..15], sticky error on rejected commands.

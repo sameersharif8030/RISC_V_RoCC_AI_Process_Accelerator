@@ -94,9 +94,10 @@ static void tick(int n = 1) {
 
 static void reset_dut() {
     dut->clk = 0; dut->reset = 1;
-    dut->cmd_valid = 0; dut->cmd_opcode = 0; dut->cmd_funct7 = 0;
-    dut->cmd_funct3 = 0; dut->cmd_rs1 = 0; dut->cmd_rs2 = 0; dut->cmd_rd = 0;
-    dut->resp_ready = 0;
+    dut->rocc_cmd_valid = 0; dut->rocc_cmd_funct7 = 0;
+    dut->rocc_cmd_xd = 0; dut->rocc_cmd_xs1 = 0; dut->rocc_cmd_xs2 = 0;
+    dut->rocc_cmd_rs1 = 0; dut->rocc_cmd_rs2 = 0; dut->rocc_cmd_rd = 0;
+    dut->rocc_resp_ready = 0;
     dut->mem_req_ready = 1;
     dut->mem_resp_valid = 0; dut->mem_resp_rdata = 0;
     mem_resp_due = -1; mem_req_pending = 0; mem_req_cycles_waited = 0;
@@ -112,9 +113,10 @@ static void reset_dut() {
 // Reset pulse that preserves testbench memory (used for reset-mid-op tests).
 static void reset_pulse() {
     dut->clk = 0; dut->reset = 1;
-    dut->cmd_valid = 0; dut->cmd_opcode = 0; dut->cmd_funct7 = 0;
-    dut->cmd_funct3 = 0; dut->cmd_rs1 = 0; dut->cmd_rs2 = 0; dut->cmd_rd = 0;
-    dut->resp_ready = 0; dut->mem_req_ready = 1;
+    dut->rocc_cmd_valid = 0; dut->rocc_cmd_funct7 = 0;
+    dut->rocc_cmd_xd = 0; dut->rocc_cmd_xs1 = 0; dut->rocc_cmd_xs2 = 0;
+    dut->rocc_cmd_rs1 = 0; dut->rocc_cmd_rs2 = 0; dut->rocc_cmd_rd = 0;
+    dut->rocc_resp_ready = 0; dut->mem_req_ready = 1;
     dut->mem_resp_valid = 0; dut->mem_resp_rdata = 0;
     dut->eval();
     dut->clk = 1; dut->eval();
@@ -127,21 +129,22 @@ static void reset_pulse() {
 static void start_cmd(uint8_t opcode, uint8_t funct7, uint8_t funct3,
                       uint32_t rs1, uint32_t rs2, uint8_t rd) {
     for (int w = 0; w < 100; w++) {
-        dut->cmd_valid = 0;
-        dut->cmd_opcode = opcode; dut->cmd_funct7 = funct7;
-        dut->cmd_funct3 = funct3; dut->cmd_rs1 = rs1; dut->cmd_rs2 = rs2;
-        dut->cmd_rd = rd;
+        dut->rocc_cmd_valid = 0;
+        dut->rocc_cmd_funct7 = funct7;
+        dut->rocc_cmd_xd = (funct3 >> 2) & 1; dut->rocc_cmd_xs1 = (funct3 >> 1) & 1; dut->rocc_cmd_xs2 = funct3 & 1;
+        dut->rocc_cmd_rs1 = rs1; dut->rocc_cmd_rs2 = rs2;
+        dut->rocc_cmd_rd = rd;
         mem_tick();
         dut->clk = 0; dut->eval();
-        if (dut->cmd_ready) break;
+        if (dut->rocc_cmd_ready) break;
         dut->clk = 1; dut->eval();
     }
-    dut->cmd_valid = 1;
+    dut->rocc_cmd_valid = 1;
     mem_tick();
     dut->clk = 1; dut->eval();
     mem_tick();
     dut->clk = 0; dut->eval();
-    dut->cmd_valid = 0;
+    dut->rocc_cmd_valid = 0;
 }
 
 // Returns 1 if response captured, 0 on timeout.
@@ -149,32 +152,33 @@ static int issue_cmd(uint8_t opcode, uint8_t funct7, uint8_t funct3,
                      uint32_t rs1, uint32_t rs2, uint8_t rd,
                      uint32_t &out_data, int max_wait = 200000) {
     for (int w = 0; w < 100; w++) {
-        dut->cmd_valid = 0;
-        dut->cmd_opcode = opcode; dut->cmd_funct7 = funct7;
-        dut->cmd_funct3 = funct3; dut->cmd_rs1 = rs1; dut->cmd_rs2 = rs2;
-        dut->cmd_rd = rd;
+        dut->rocc_cmd_valid = 0;
+        dut->rocc_cmd_funct7 = funct7;
+        dut->rocc_cmd_xd = (funct3 >> 2) & 1; dut->rocc_cmd_xs1 = (funct3 >> 1) & 1; dut->rocc_cmd_xs2 = funct3 & 1;
+        dut->rocc_cmd_rs1 = rs1; dut->rocc_cmd_rs2 = rs2;
+        dut->rocc_cmd_rd = rd;
         mem_tick();
         dut->clk = 0; dut->eval();
-        if (dut->cmd_ready) break;
+        if (dut->rocc_cmd_ready) break;
         dut->clk = 1; dut->eval();
     }
-    dut->cmd_valid = 1;
+    dut->rocc_cmd_valid = 1;
     mem_tick();
     dut->clk = 1; dut->eval();
     mem_tick();
     dut->clk = 0; dut->eval();
-    dut->cmd_valid = 0;
+    dut->rocc_cmd_valid = 0;
     out_data = 0;
     for (int w = 0; w < max_wait; w++) {
-        dut->resp_ready = 1;
+        dut->rocc_resp_ready = 1;
         mem_tick();
         dut->clk = 0; dut->eval();
-        if (dut->resp_valid) {
-            out_data = dut->resp_data;
+        if (dut->rocc_resp_valid) {
+            out_data = dut->rocc_resp_data;
             dut->clk = 1; dut->eval();
             mem_tick();
             dut->clk = 0; dut->eval();
-            dut->resp_ready = 0;
+            dut->rocc_resp_ready = 0;
             return 1;
         }
         dut->clk = 1; dut->eval();
@@ -186,28 +190,29 @@ static int issue_cmd(uint8_t opcode, uint8_t funct7, uint8_t funct3,
 static int issue_reject(uint8_t opcode, uint8_t funct7, uint8_t funct3,
                         uint32_t rs1, uint32_t rs2) {
     for (int w = 0; w < 100; w++) {
-        dut->cmd_valid = 0;
-        dut->cmd_opcode = opcode; dut->cmd_funct7 = funct7;
-        dut->cmd_funct3 = funct3; dut->cmd_rs1 = rs1; dut->cmd_rs2 = rs2;
-        dut->cmd_rd = 0;
+        dut->rocc_cmd_valid = 0;
+        dut->rocc_cmd_funct7 = funct7;
+        dut->rocc_cmd_xd = (funct3 >> 2) & 1; dut->rocc_cmd_xs1 = (funct3 >> 1) & 1; dut->rocc_cmd_xs2 = funct3 & 1;
+        dut->rocc_cmd_rs1 = rs1; dut->rocc_cmd_rs2 = rs2;
+        dut->rocc_cmd_rd = 0;
         mem_tick();
         dut->clk = 0; dut->eval();
-        if (dut->cmd_ready) break;
+        if (dut->rocc_cmd_ready) break;
         dut->clk = 1; dut->eval();
     }
-    dut->cmd_valid = 1;
+    dut->rocc_cmd_valid = 1;
     mem_tick();
     dut->clk = 1; dut->eval();
     mem_tick();
     dut->clk = 0; dut->eval();
-    dut->cmd_valid = 0;
-    dut->resp_ready = 1;
+    dut->rocc_cmd_valid = 0;
+    dut->rocc_resp_ready = 1;
     mem_tick();
-    int got = dut->resp_valid;
+    int got = dut->rocc_resp_valid;
     dut->clk = 1; dut->eval();
     mem_tick();
     dut->clk = 0; dut->eval();
-    dut->resp_ready = 0;
+    dut->rocc_resp_ready = 0;
     return got;
 }
 
@@ -400,7 +405,7 @@ static void run_random_sequences(std::mt19937 &rng, int count) {
                 case 0:
                     rejected = issue_reject(0x0B, 0x07, 0b011, 0, 0) == 0; break;
                 case 1:
-                    rejected = issue_reject(0x0A, 0x00, 0b011, 3, 4) == 0; break;
+                    rejected = issue_reject(0x0B, 0x00, 0b001, 3, 4) == 0; break;
                 case 2:
                     rejected = issue_reject(0x0B, 0x00, 0b111, 3, 4) == 0; break;
                 case 3:
@@ -653,15 +658,16 @@ int main(int argc, char **argv) {
     {
         uint32_t rd;
         cfg(3, 8, rd); cfg(4, 4, rd); cfg(5, 0, rd);
-        // wrong opcode
-        CHECK(issue_reject(0x0A, 0x00, 0b011, 3, 4) == 0, "wrong opcode no resp");
-        CHECK(issue_cmd(0x0B, 0x06, 0b110, 6, 0, 1, rd) && (rd & 1), "wrong opcode sets error");
+        // bad funct3 (opcode filtering is the core's job in real RoCC;
+        // the accelerator validates funct7/funct3 per command).
+        CHECK(issue_reject(0x0B, 0x00, 0b001, 3, 4) == 0, "bad funct3 no resp");
+        CHECK(issue_cmd(0x0B, 0x06, 0b110, 6, 0, 1, rd) && (rd & 1), "bad funct3 sets error");
         // clear via CFG index 15
         cfg(15, 0, rd);
         CHECK(issue_cmd(0x0B, 0x06, 0b110, 6, 0, 1, rd) && !(rd & 1), "cfg15 clears error");
-        // bad funct3
-        CHECK(issue_reject(0x0B, 0x00, 0b111, 3, 8) == 0, "bad funct3 no resp");
-        CHECK(issue_cmd(0x0B, 0x06, 0b110, 6, 0, 1, rd) && (rd & 1), "bad funct3 sets error");
+        // also bad funct3
+        CHECK(issue_reject(0x0B, 0x00, 0b111, 3, 8) == 0, "bad funct3 v2 no resp");
+        CHECK(issue_cmd(0x0B, 0x06, 0b110, 6, 0, 1, rd) && (rd & 1), "bad funct3 v2 sets error");
         cfg(15, 0, rd);
         // misaligned LD_A
         CHECK(issue_reject(0x0B, 0x02, 0b011, 2, (1u << 16) | 0) == 0, "misaligned LD no resp");
@@ -741,17 +747,18 @@ int main(int argc, char **argv) {
         uint32_t rd;
         // start LD_A directly (cfg K/N not needed for LD) but drive manually then reset
         for (int w = 0; w < 50; w++) {
-            dut->cmd_valid = 0; dut->cmd_opcode = 0x0B; dut->cmd_funct7 = 0x02;
-            dut->cmd_funct3 = 0b011; dut->cmd_rs1 = 0; dut->cmd_rs2 = (8u << 16) | 0; dut->cmd_rd = 0;
+            dut->rocc_cmd_valid = 0; dut->rocc_cmd_funct7 = 0x02;
+            dut->rocc_cmd_xd = 0; dut->rocc_cmd_xs1 = 1; dut->rocc_cmd_xs2 = 1;
+            dut->rocc_cmd_rs1 = 0; dut->rocc_cmd_rs2 = (8u << 16) | 0; dut->rocc_cmd_rd = 0;
             mem_tick(); dut->clk = 0; dut->eval();
-            if (dut->cmd_ready) break;
+            if (dut->rocc_cmd_ready) break;
             dut->clk = 1; dut->eval();
         }
-        dut->cmd_valid = 1; mem_tick(); dut->clk = 1; dut->eval();
-        mem_tick(); dut->clk = 0; dut->eval(); dut->cmd_valid = 0;
+        dut->rocc_cmd_valid = 1; mem_tick(); dut->clk = 1; dut->eval();
+        mem_tick(); dut->clk = 0; dut->eval(); dut->rocc_cmd_valid = 0;
         tick(3);
         // assert reset mid-transfer
-        dut->clk = 0; dut->reset = 1; dut->cmd_valid = 0;
+        dut->clk = 0; dut->reset = 1; dut->rocc_cmd_valid = 0;
         dut->mem_req_ready = 1; dut->mem_resp_valid = 0; dut->mem_resp_rdata = 0;
         dut->eval(); dut->clk = 1; dut->eval();
         dut->clk = 0; dut->reset = 0; dut->eval();
@@ -788,10 +795,10 @@ int main(int argc, char **argv) {
         start_cmd(0x0B, 0x03, 0b011, 0, (uint32_t)(WPR << 16) |
                   (uint32_t)(WPR * (1 + N) + 16), 0);
         tick(12);
-        CHECK(!dut->resp_valid, "exec still running before reset");
+        CHECK(!dut->rocc_resp_valid, "exec still running before reset");
         reset_pulse();
         tick(3);
-        CHECK(!dut->resp_valid && !dut->mem_req_valid, "reset aborts exec cleanly");
+        CHECK(!dut->rocc_resp_valid && !dut->mem_req_valid, "reset aborts exec cleanly");
         // Fresh command sequence after reset must work (state fully cleared).
         cfg(3, K, rd); cfg(4, N, rd); cfg(5, SHIFT, rd);
         for (int n = 0; n < N; n++) bias(n, -7 * n);
@@ -813,18 +820,18 @@ int main(int argc, char **argv) {
         }
     }
 
-    // Directed 8: reset mid-READ response (resp_valid pending, resp_ready=0).
+    // Directed 8: reset mid-READ response (rocc_resp_valid pending, rocc_resp_ready=0).
     reset_dut();
     {
         uint32_t rd;
         cfg(3, 4, rd); cfg(4, 4, rd); cfg(5, 0, rd);
-        // Start READ and hold resp_ready low so the response is pending.
+        // Start READ and hold rocc_resp_ready low so the response is pending.
         start_cmd(0x0B, 0x04, 0b110, 0, 0, 10);
         tick(1);
-        CHECK(dut->resp_valid, "read response pending before reset");
+        CHECK(dut->rocc_resp_valid, "read response pending before reset");
         reset_pulse();
         tick(2);
-        CHECK(!dut->resp_valid, "reset aborts read response");
+        CHECK(!dut->rocc_resp_valid, "reset aborts read response");
         // Accelerator accepts a new command after reset mid-READ.
         cfg(3, 8, rd);
         CHECK(rd == 0, "cfg after reset-mid-READ returns reset value");
