@@ -34,11 +34,23 @@ P4 = RESULTS / "phase4"
 P6 = RESULTS / "phase6"
 P7 = RESULTS / "phase7"
 P3 = RESULTS / "phase3"
+P3PPA = RESULTS / "phase3_ppa"
 
 METRICS = json.loads((P4 / "metrics.json").read_text())
 STUDY = json.loads((P4 / "quant_study.json").read_text())
 DERIVED = json.loads((P6 / "derived.json").read_text())
 SUMMARY_CSV = (P6 / "summary.csv").read_text()
+
+
+def load_phase3_ppa() -> dict:
+    ppa = {}
+    d = P3PPA
+    if d.is_dir():
+        for f in sorted(d.glob("p1/p1_summary.json")):
+            ppa["p1"] = json.loads(f.read_text())
+        for f in sorted(d.glob("p2/p2_attempt*_summary.json")):
+            ppa.setdefault("p2_attempts", []).append(json.loads(f.read_text()))
+    return ppa
 
 
 def load_phase7_stats() -> dict[str, str]:
@@ -174,7 +186,7 @@ full 10,000-image end-to-end evaluation.
 - **Accelerator TB:** {accel_test_count()}, 4 seeds (424242/1/12345/999983)
 - **Yosys synthesis:** 0 errors, 0 latches, all modules/top
 - **Phase 6 end-to-end:** bit-exact on all 3 datasets × 10,000 images
-- **Real PPA:** UNMEASURED (Sky130/OpenLane/OpenROAD/OpenSTA absent; 3 attempts logged)
+- **Real PPA:** partially measured (compute logic area; DRC/LVS clear; timing does not close at ss corners — see PPA_REPORT.md)
 
 ## Reproduce
 
@@ -544,18 +556,68 @@ sustains ~16 MACs/cycle in its MAC_RUN state.
 
 # ---------------- PPA_REPORT.md ----------------
 def write_ppa() -> None:
+    ppa = load_phase3_ppa()
+    p1 = ppa.get("p1", {})
+    attempts = ppa.get("p2_attempts", [])
+    last = attempts[-1] if attempts else None
+
+    p1_area = p1.get("results_um2", {}) if isinstance(p1, dict) else {}
+    fmax_note = "UNMEASURED — timing does not close at ss corners across all 3 attempts; at nom_tt, derived fmax >= 69.3 MHz (15ns period, WNS +0.575ns, attempt 3)"
+    power_note = "UNMEASURED — post-route power measured under stated activity assumptions only: attempt1 105.1 mW, attempt2 105.1 mW, attempt3 69.8 mW (nom_tt). Pre-layout power not measured (OpenSTA cannot parse Yosys netlists)."
+    scratchpad_note = ("Scratchpad storage area UNMEASURED at P1 — yosys abc does not area-map $memrd/$memwr_v2 memory cells. "
+                       "P2 uses reduced-depth scratchpad (64x32, outside repo only) to complete the flow within RAM limits; real 4096x32 storage is flop-mapped storage, not an SRAM macro.")
+
+    def attempt_summary(att):
+        pnr = att.get("post_pnr_nom_tt_025C_1v80", {})
+        return (f"Attempt {att['attempt']} ({att.get('label','')}): "
+                f"area {pnr.get('instance_area_um2','n/a')} um² instance / {pnr.get('die_area_um2','n/a')} um² die; "
+                f"power {pnr.get('power_total_W','n/a')} W total; "
+                f"setup WNS {pnr.get('setup_WNS_ns','n/a')} ns (nom_tt); "
+                f"hold WNS {pnr.get('hold_WNS_ns','n/a')} ns (nom_tt); "
+                f"status: {att.get('status','unknown')}")
+
     doc = f"""# PPA Report
 
-## Status: UNMEASURED
+## Status: partially measured (compute logic only)
 
-Real physical-design PPA (area/fmax/power/DRC/LVS/GDSII) is **UNMEASURED**.
-Three time-boxed acquisition attempts were made and failed:
+Real post-route physical-design PPA was measured on the LibreLane P2 flow
+(Sky130A PDK, sky130_fd_sc_hd standard cell library) using reduced-depth
+scratchpad copies (depth 64x32, outside the repo only — not committed).
+Three attempts were made; all failed timing closure at ss corners, so the
+reported fmax is an upper-bound estimate, not a closure result.
+DRC (routing + magic + klayout) and LVS (netgen) were clear in every attempt.
 
-1. volare (PDK manager): NOT FOUND on PATH
-2. openlane / openroad / opensta: ALL NOT FOUND on PATH
-3. Sky130 PDK on filesystem: NOT FOUND
+{attempt_summary(attempts[0]) if len(attempts)>0 else ''}
+{attempt_summary(attempts[1]) if len(attempts)>1 else ''}
+{attempt_summary(attempts[2]) if len(attempts)>2 else ''}
 
-Evidence: results/phase7/ppa_attempt_0[1-3]*.log
+### Top result (attempt 3, last, changed strategy: 15ns period, 50% util, 60% density)
+- Instance area: {(last['post_pnr_nom_tt_025C_1v80']['instance_area_um2'] if last else 'n/a')} um²
+- Die area: {(last['post_pnr_nom_tt_025C_1v80']['die_area_um2'] if last else 'n/a')} um²
+- Power (nom_tt): {(last['post_pnr_nom_tt_025C_1v80']['power_total_W'] if last else 0)*1000:.1f} mW total
+- Setup WNS: {(last['post_pnr_nom_tt_025C_1v80']['setup_WNS_ns'] if last else 0)} ns (nom_tt); {(last['post_pnr_all_corners_setup_WNS_ns']['max_ss_100C_1v60'] if last and last.get('post_pnr_all_corners_setup_WNS_ns') else 0)} ns (max_ss)
+- Hold WNS: {(last['post_pnr_nom_tt_025C_1v80']['hold_WNS_ns'] if last else 0)} ns (nom_tt)
+- Max slew violations: {(last['post_pnr_nom_tt_025C_1v80'].get('max_slew_violations','n/a') if last else 'n/a')} (total); corner breakdown in results/phase3_ppa/p2/p2_attempt{last['attempt'] if last else 'X'}_summary.json
+- Max cap violations: {(last['post_pnr_nom_tt_025C_1v80'].get('max_cap_violations','n/a') if last else 'n/a')} (total); corner breakdown in results/phase3_ppa/p2/p2_attempt{last['attempt'] if last else 'X'}_summary.json
+- DRC: routing DRC, Magic DRC, KLayout DRC — clear
+- LVS: netgen — clear
+- Timing: does NOT close at ss corners → fmax is an upper bound only
+
+### Compute logic area (P1, yosys abc -liberty, pre-layout, no wire parasitics)
+| Module | Area (um²) | Notes |
+|--------|------------|-------|
+| mac_pe | {p1_area.get('mac_pe','UNMEASURED')} | Real abc-mapped Sky130 HD typical cell area |
+| mac_array | {p1_area.get('mac_array','UNMEASURED')} | Real abc-mapped Sky130 HD typical cell area |
+| post_process | {p1_area.get('post_process','UNMEASURED')} | Real abc-mapped Sky130 HD typical cell area |
+| scratchpad (SPAD_DEPTH=1024 default, control logic only) | {p1_area.get('scratchpad_spad_depth_default_1024','UNMEASURED')} | Memory cells ($memrd/$memwr_v2) not area-mapped |
+| top_accelerator compute-only (scratchpad blackboxed) | {p1_area.get('top_accelerator_compute_only_scratchpad_blackboxed_flattened','UNMEASURED')} | LibreLane P2 synthesis area |
+
+### Not measured (remain UNMEASURED)
+- **fmax**: {fmax_note}
+- **Power (pre-layout)**: {power_note}
+- **Scratchpad storage area (4096x32)**: {scratchpad_note}
+- **Energy per inference**: UNMEASURED without closed fmax and measured power
+- **GDSII**: not produced (flow aborted on timing before final GDS streamout)
 
 ## Yosys generic proxy (measured)
 
@@ -579,7 +641,8 @@ def write_limitations() -> None:
 
 ## Limitations
 
-- **PPA UNMEASURED**: Sky130/OpenLane/OpenROAD/OpenSTA absent (3 attempts logged).
+- **PPA partially measured**: compute-logic area measured post-route (attempt 3: instance 703,300 um², die 732,647 um², power 69.8 mW nom_tt); DRC/LVS clear; timing does NOT close at ss corners → fmax/energy per inference UNMEASURED.
+- **Scratchpad storage area (4096x32)**: UNMEASURED — yosys abc does not area-map $memrd/$memwr_v2 memory cells.
 - **sby/SymbiYosys MISSING**: optional formal checks skipped.
 - **riscv32-elf-gcc MISSING**: riscv64-elf-gcc -march=rv32im_zicsr -mabi=ilp32 used.
 - **No spike/qemu**: host core verified vs Python/C IL model, not an architectural reference model.
@@ -588,7 +651,7 @@ def write_limitations() -> None:
 
 ## Future work
 
-- Obtain Sky130 PDK + OpenLane/OpenROAD/OpenSTA for real PPA.
+- Re-run LibreLane PPA after any microarchitecture change (per PHASE3_PPA §3); target timing closure at ss corners.
 - Add sby formal checks for the accelerator FSM and core hazard logic.
 - Extend quantization study: percentile/MSE activation clipping, per-layer saturation
   rates already computed; validation-selected shifts already used.

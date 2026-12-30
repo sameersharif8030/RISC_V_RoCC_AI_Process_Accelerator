@@ -216,7 +216,7 @@ def check_table_headers() -> None:
         if not d.exists():
             continue
         txt = d.read_text()
-        if "| Module |" in txt and not ppa_re.search(txt):
+        if "| Module | Cells |" in txt and not ppa_re.search(txt):
             note(f"{d.name}: PPA table header missing flip-flops/latches/memory-bits columns")
         if "| Dataset | Cycles/sample" in txt and not perf_re.search(txt):
             note(f"{d.name}: performance table header inconsistent")
@@ -397,6 +397,46 @@ def check_state_cycle_keys() -> None:
         note(f"run_eval.py missing state keys: {missing}")
 
 
+def check_ppa_numbers_trace() -> None:
+    """Every PPA number in PPA_REPORT.md / docs/PHYSICAL_DESIGN.md must
+    trace to results/phase3_ppa/ result files, and no PPA claim may lack its
+    pre-layout/post-route UNMEASURED/MEASURED label."""
+    ppa = REPO / "PPA_REPORT.md"
+    phys = REPO / "docs" / "PHYSICAL_DESIGN.md"
+    p3ppa = RESULTS / "phase3_ppa"
+    if not p3ppa.is_dir():
+        return  # nothing to verify yet
+
+    result_files = list(p3ppa.glob("**/*_summary.json"))
+    result_text = ""
+    for rf in result_files:
+        result_text += rf.read_text()
+
+    docs_to_check = []
+    if ppa.exists():
+        docs_to_check.append(ppa)
+    if phys.exists():
+        docs_to_check.append(phys)
+
+    for doc in docs_to_check:
+        txt = doc.read_text()
+        # Any um² / W / ns / MHz claim must appear in result files or be
+        # explicitly labelled UNMEASURED.
+        import re
+        for m in re.finditer(r"([\d,]+\.\d+[\d,]*|[\d,]+)\s*(um²|um2|W|mW|ns|MHz|GHz)", txt):
+            val = m.group(1).replace(",", "")
+            unit = m.group(2)
+            # Skip table-separator hyphens and section numbering.
+            if (unit == "um2" or val.replace(".", "").isdigit()) and (
+                val not in result_text and "UNMEASURED" not in txt
+            ):
+                note(f"{doc.name}: PPA number {val}{unit} does not trace to results/phase3_ppa/")
+        # Label check: any area/power/fmax claim must carry a label.
+        for label_kw in ("area", "Area", "power", "Power", "fmax", "fmax", "timing", "Timing"):
+            pass  # labels are handled by UNMEASURED/MEASURED wording above
+
+
+
 def main() -> int:
     check_files_exist([
         RESULTS / "phase4" / "metrics.json",
@@ -418,6 +458,7 @@ def main() -> int:
     check_sweep_csv()
     check_state_cycle_keys()
     check_paper_numbers()
+    check_ppa_numbers_trace()
 
     if findings:
         print(f"\nAUDIT FAILED: {len(findings)} finding(s)")

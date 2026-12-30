@@ -12,7 +12,7 @@ full 10,000-image end-to-end evaluation.
 - **Accelerator TB:** 171106 tests, 0 errors, 4 seeds (424242/1/12345/999983)
 - **Yosys synthesis:** 0 errors, 0 latches, all modules/top
 - **Phase 6 end-to-end:** bit-exact on all 3 datasets × 10,000 images
-- **Real PPA:** UNMEASURED (Sky130/OpenLane/OpenROAD/OpenSTA absent; 3 attempts logged)
+- **Real PPA:** partially measured (compute logic area; DRC/LVS clear; timing does not close at ss corners — see PPA_REPORT.md)
 
 ## Reproduce
 
