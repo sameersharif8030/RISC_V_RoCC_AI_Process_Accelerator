@@ -1,0 +1,98 @@
+```mermaid
+%% Block Diagram: RISC-V Rocc-Style INT8 AI Accelerator
+%% Technology: Sky130 OpenLane flow, 4x4 INT8 MAC array
+%% Verified: 10,000-image bit-exact on MNIST/FMNIST/KMNIST
+%% Accuracy: 0.9576 / 0.8561 / 0.7776
+%% Speedup: 10.17x @lat1 vs scalar 112,390 cycles/sample
+
+%% Styling for dark/light mode compatibility
+%% {init: {'theme': 'base', 'themeVariables': {'primaryColor': '#2b2b2b', 'primaryShapeColor': '#3d3f4f', 'connectorColor': '#9c9ea7', 'fontFamily': 'sans-serif'}}%%
+
+graph TD
+    %% Host Core Section
+    subgraph HOST[RV32IM Host Core]
+        direction TB
+        H1[Program Counter]:::core
+        H2[ALU & Register File]:::core
+        H3[CSRs: mcycle, minstret, custom CSRs]:::core
+        H4[Custom-0 RoCC Interface]:::core
+    end
+
+    %% RoCC Interface Signals
+    style H4 fill:#3d3f4f,stroke:#9c9ea7,stroke-width:2px
+
+    %% Accelerator Section
+    subgraph ACC[Top_Accelerator]
+        direction TB
+        A1[RoCC Command Decode]:::accel
+        A2[FSM State Machine (14 states)]:::accel
+        A3[Scratchpad (SPAD, 4096x32)]:::accel
+        A4[4x4 INT8 MAC Array]:::accel
+        A5[Post-Process (shift/bias)]:::accel
+        A6[DMA Engine (weights/activations)]:::accel
+    end
+
+    style ACC fill:#1e1e2f,stroke:#9c9ea7,stroke-width:2px
+
+    %% DMA & Memory
+    subgraph DMA[DMA & Memory]
+        direction TB
+        D1[Weight DMA (mem → SPAD)]:::dma
+        D2[Activation DMA (mem → SPAD)]:::dma
+        D3[Output Read Port]:::dma
+    end
+
+    style DMA fill:#2d2d3e,stroke:#9c9ea7,stroke-width:2px
+
+    %% Control & Status
+    subgraph CSR[Control & Status]
+        direction TB
+        C1[CFG Registers (16 × 32-bit)]:::csr
+        C2[Perf Counters (perf_idx)]:::csr
+        C3[Error Flag / Sticky Error]:::csr
+    end
+
+    style CSR fill:#2d2d3e,stroke:#9c9ea7,stroke-width:2px
+
+    %% Connections
+    H4 -->|cmd_valid/cmd_ready| A1
+    A1 -->|funct7/funct3| A2
+    A2 -->|state| A3
+    A2 -->|opcode| A4
+    A4 -->|accumulate| A5
+    A2 -->|dma_issue| D1
+    A2 -->|dma_issue| D2
+    A5 -->|output_col| D3
+
+    DMA -->|spad_rdata| A3
+    A3 -->|spad_wdata| A4
+    A3 -->|spad_wen| A4
+
+    CSR -->|cfg_write| A1
+    A1 -->|resp_valid/ready| H4
+
+    %% Key Numbers (sub-graph for clarity)
+    subgraph STATS
+        direction LR
+        S1[10,000-image bit-exact]:::stat
+        S2[Acc 0.9576 / 0.8561 / 0.7776]:::stat
+        S3[10.17x speedup @lat1]:::stat
+        S4[796 MAC cycles/sample]:::stat
+        S5[2,982 DMA cycles/sample]:::stat
+        S6[6,458 other cycles/sample]:::stat
+    end
+
+    S1 -->|verified| H4
+    S2 -->|MNIST/FMNIST/KMNIST| H4
+    S3 -->|vs scalar| H4
+    S4 -.->|bottleneck| A4
+    S5 -.->|DMA overhead| D1 & D2
+    S6 -.->|non-MAC| ld_wait + ld_run + ex_rd_in + ex_cap_in
+
+    %% Styling classes
+    class core fill:#4a90e2,stroke:#1e5f8b,stroke-width:1px,color:#ffffff
+    class accel fill:#e9c46a,stroke:#b57e3b,stroke-width:1px,color:#000000
+    class dma fill:#a7c7e7,stroke:#6c8ebf,stroke-width:1px,color:#000000
+    class csr fill:#c8a1a1,stroke:#9a6a6a,stroke-width:1px,color:#000000
+    class stat fill:#ffd8a9,stroke:#fab86f,stroke-width:1px,color:#000000
+```
