@@ -79,7 +79,17 @@ def svg(name, width, height, draw, title):
 
 
 def hero():
-    b = [rect(10, 10, 1180, 300, stroke="line"), rect(80, 70, 1040, 180, stroke="line")]
+    css = (".w{animation:w 3.2s linear infinite}.r{animation:r 3.2s linear infinite}"
+           "@keyframes w{0%{transform:translateX(0);opacity:0}10%,90%{opacity:1}"
+           "100%{transform:translateX(610px);opacity:0}}"
+           "@keyframes r{0%{transform:translateX(0);opacity:0}10%,90%{opacity:1}"
+           "100%{transform:translateX(-610px);opacity:0}}"
+           ".s{animation:s 3.6s linear infinite}"
+           "@keyframes s{0%,100%{opacity:.35;filter:none}"
+           "6%{opacity:1;filter:drop-shadow(0 0 5px #10B981)}20%{opacity:.35;filter:none}}"
+           "@media (prefers-reduced-motion:reduce){.w,.r{display:none}.s{animation:none}}")
+    b = [f"<style>{css}</style>",
+         rect(10, 10, 1180, 300, stroke="line"), rect(80, 70, 1040, 180, stroke="line")]
     for i in range(40):
         x, colour = 60 + i * 27.5, "m2" if i % 4 == 1 else "line"
         b += [rect(x, 20, 14, 18, colour), rect(x, 282, 14, 18, colour)]
@@ -89,10 +99,28 @@ def hero():
     b += [wire("M50 52H1150V268H50Z", "diff", True), wire("M58 60H1142V260H58Z", "m2", True)]
     b += [via(x, 52, 8) for x in range(122, 1100, 110)]
     b += [via(x, 260, 8) for x in range(177, 1100, 110)]
+    # Packet lanes, hidden behind the title block.
+    b.append('<mask id="t"><rect width="1200" height="320" fill="#fff"/>'
+             '<rect x="325" y="135" width="570" height="69" fill="#000"/></mask><g mask="url(#t)">')
+    for i in range(8):
+        y = 90 + i * 20
+        back = i % 2 == 0
+        colour, cls = ("diff", "r") if back else ("poly", "w")
+        b.append(f'<path d="M300 {y}H918" stroke="{C[colour]}" stroke-dasharray="4 5" '
+                 'opacity=".3"/>')
+        for k in range(2):
+            start = 908 if back else 300
+            delay = k * 1.6 + (i * 0.37) % 1.6
+            b.append(f'<g class="{cls}" opacity="0" style="animation-delay:-{delay:.2f}s">'
+                     f'{rect(start, y - 4.5, 9, 9, colour)}</g>')
+    b.append("</g>")
+    # Scratchpad stripes light up one at a time within each group of three.
     for col in range(3):
-        for half in (82, 162):
+        for row, top in enumerate((82, 162)):
             for k in range(3):
-                b.append(rect(105 + col * 40 + k * 10, half, 7, 74, "diff" if k < 2 else "m2"))
+                delay = 3.6 - (k * 0.3 + col * 0.9 + row * 0.45)
+                b.append(f'<g class="s" style="animation-delay:-{delay % 3.6:.2f}s">'
+                         f'{rect(105 + col * 40 + k * 10, top, 7, 74, "diff" if k < 2 else "m2")}</g>')
     for r in range(8):
         for col in (232, 268):
             b.append(rect(col, 84 + r * 20, 28, 11, "diff" if r % 3 else "m2"))
@@ -103,8 +131,8 @@ def hero():
         for col in range(4):
             x, y = 925 + col * 45, 82 + r * 40
             b += [rect(x, y, 30, 27, "line", "poly"), via(x + 30, y + 27, 7)]
-    b += [text("rocc-clean", 610, 170, 66, anchor="middle"),
-          text("RISC-V RoCC-style INT8 accelerator", 610, 208, 20, anchor="middle")]
+    b += [text("RoCC AI MAC CoProcessor", 610, 170, 37, anchor="middle"),
+          text("RISC-V RoCC-style INT8 accelerator", 610, 200, 19, anchor="middle")]
     return "".join(b)
 
 
@@ -264,7 +292,7 @@ def main():
     OUT.mkdir(parents=True, exist_ok=True)
     for old in OUT.glob("*.svg"):
         old.unlink()
-    svg("hero", 1200, 320, hero, "rocc-clean: RISC-V RoCC-style INT8 accelerator")
+    svg("hero", 1200, 320, hero, "RoCC AI MAC CoProcessor: RISC-V RoCC-style INT8 accelerator")
     svg("spec", 1200, 90, spec, "RV32IM, 4x4 INT8, 32 KiB memory and 16 KiB scratchpad")
     for slug, field, bits, label, colour in NAV:
         svg(f"nav-{slug}", 190, 76, nav(field, bits, label, colour), label)
