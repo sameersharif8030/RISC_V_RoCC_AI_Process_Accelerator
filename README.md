@@ -1,6 +1,5 @@
 <picture><source media="(prefers-color-scheme: light)" srcset="assets/readme/hero-light.svg"><img src="assets/readme/hero-dark.svg" width="100%" alt="RoCC AI MAC CoProcessor: RISC-V RoCC-style INT8 accelerator"></picture>
 
-<p align="right"><a href="https://github.com/sameersharif8030/RISC_V_RoCC_AI_Process_Accelerator/actions/workflows/ci.yml"><img src="https://github.com/sameersharif8030/RISC_V_RoCC_AI_Process_Accelerator/actions/workflows/ci.yml/badge.svg" alt="CI"></a></p>
 
 <picture><source media="(prefers-color-scheme: light)" srcset="assets/readme/spec-light.svg"><img src="assets/readme/spec-dark.svg" width="100%" alt="RV32IM, 4x4 INT8, 32 KiB memory and 16 KiB scratchpad"></picture>
 
