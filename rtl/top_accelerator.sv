@@ -163,6 +163,8 @@ module top_accelerator #(
         endcase
     endfunction
 
+    logic [3:0] cur_state_idx;
+
     // ---------------- Captured command / state ----------------
     logic [4:0]       rocc_cmd_rd_r;
     logic [15:0]      dma_rem;
@@ -462,7 +464,7 @@ module top_accelerator #(
         end else begin
             // Performance counters (hardware, independent of host mcycle)
             // Count every state once per cycle (includes IDLE for full breakdown).
-            state_cycles[state_idx(state)] <= sat_inc(state_cycles[state_idx(state)]);
+            state_cycles[cur_state_idx] <= sat_inc(state_cycles[cur_state_idx]);
             if (state != ST_IDLE)
                 total_busy_cycles <= sat_inc(total_busy_cycles);
             if (state == ST_LD_RUN || state == ST_LD_WAIT)
@@ -674,6 +676,8 @@ module top_accelerator #(
         else if (cmd_reject || (state == ST_EX_MAC_RUN && mac_ovf))
             error_flag <= 1'b1;
     end
+
+    assign cur_state_idx = state_idx(state);
 
     // rocc_cmd_ready only when idle
     assign rocc_cmd_ready = (state == ST_IDLE);
